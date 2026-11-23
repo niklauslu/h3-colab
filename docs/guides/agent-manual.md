@@ -25,6 +25,7 @@ HF token 放 `colab/hf_token.txt`（gated 权重）。`h3ctl stations` 随时看
 | 「出一条长镜头」 | 同上加 `--seconds 12.25 --width 768 --height 1344`（9:16 竖屏；外壳自动对齐官方帧格点，294 帧 ≈ 7.5min）|
 | 「生一张图」 | `h3ctl load h3image h3` → `h3ctl gen --mode t2i --prompt "…" --width 1024 --height 1024` |
 | 「编辑这张图」 | `h3ctl gen --mode edit --ref 源图.png=image --prompt "改 X，保持主体不变"`（源图先压 ~1024）|
+| 「Kaggle 出一条草稿」 | `h3ctl kaggle gen --name X --prompt-file F.txt --ref 设定.jpg --seed 42 --resolution 480p --seconds 5`（零 CU, T4×2, 上限 720p; 详见 kaggle/README.md）|
 | 「批量出 N 条」 | 循环 `h3ctl gen`（换 seed 抽卡；同参重交=缓存命中秒回）|
 | 「换个方案」 | `h3ctl load <档案> h3`（盘上已有文件时 ~1-3min 纯换表）|
 | 「盘上有哪些方案」 | `h3ctl loaded h3` |

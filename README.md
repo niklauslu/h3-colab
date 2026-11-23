@@ -77,6 +77,10 @@ h3ctl gen --mode t2v --recipe pika …      # h3turbo 内: 官方 turbo ↔ pika
 h3ctl status h3 && h3ctl logs h3 --follow && h3ctl down h3
 ```
 
+# Kaggle T4×2 线（零 CU, 45h GPU/周; 需 kaggle CLI + auth login, 详见 kaggle/README.md）
+h3ctl kaggle gen --name demo --prompt-file 提示词.txt --ref 设定板.jpg --seed 42 --resolution 480p --seconds 5
+h3ctl kaggle status && h3ctl kaggle quota
+
 脚本流兜底（不用 Go 时）：`MACHINE=A100 WEIGHTS=h3turbo bash scripts/h3_up.sh h3` →
 `bash scripts/h3_tunnel.sh h3` → `python3 scripts/h3_generate.py --mode t2v --prompt …`
 

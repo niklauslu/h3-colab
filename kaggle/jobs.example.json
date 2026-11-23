@@ -1,0 +1,20 @@
+[
+  {
+    "name": "C04",
+    "prompt_file": "AIDuanJu/projects/01-守夜人法则/episodes/ep01/prompts-vid/C04.txt",
+    "comment": "prompt_file 是本地路径时 h3ctl kaggle gen 读取全文注入(H3 结构化提示词原样透传); 也可直接写 prompt",
+    "seed": 4304,
+    "resolution": "480p",
+    "aspect": "9:16",
+    "duration": "12",
+    "steps": 4,
+    "sampler": "res_multistep",
+    "shift": 3.0,
+    "ref_names": "谢临, 女主, 404房",
+    "refs": [
+      "/abs/path/to/xielin-sheet.jpeg",
+      "/abs/path/to/mc-sheet.png",
+      "/abs/path/to/scene02-room404-wide.jpeg"
+    ]
+  }
+]

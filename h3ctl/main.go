@@ -36,6 +36,7 @@ const usage = `h3ctl — H3 生产管线控制端 v` + version + `
   h3ctl switch <档案> [会话]           同 VM 热切换权重档案(免重建, 共享 TE/VAE 不重拉)
   h3ctl down [会话]                    收工: 停隧道 + 释放 runtime
   h3ctl logs [会话] -n 30              VM 侧日志直出(setup|comfy|api|err|daemon|all)
+  h3ctl kaggle <子命令>              Kaggle T4×2 H3 批处理线(gen/status/logs/output/quota/list)
                                        --follow 持续跟踪; h3ctl -v <命令> 开 DEBUG
   ※ 控制台已由 ComfyUI 原生界面透传替代: 隧道自带 http://127.0.0.1:8189 (v0.1.1)
   h3ctl version                        版本
@@ -70,6 +71,8 @@ func main() {
 		err = cmdLoad(rest)
 	case "loaded":
 		err = cmdLoaded(rest)
+	case "kaggle":
+		err = cmdKaggle(rest)
 	case "logs":
 		err = cmdLogs(rest)
 	case "version", "-v", "--version":

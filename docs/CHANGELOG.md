@@ -20,6 +20,21 @@
 - agent-manual 新增「ref2v 人物一致性实操」节：服装逐件写死颜色 / 背景对不上就写暗场 / 远景人脸用 768 档 /
   道具朝向显式锁 / 同 seed 换分辨率=新 take（短剧《守夜人法则》EP01 九条长场次四轮验收沉淀，数据见 test-log）
 
+## [未发布 · kaggle 分支]
+
+### 新增（Kaggle T4×2 H3 批处理线）
+
+- **`h3ctl kaggle` 命令族**：gen（组 notebook→push→轮询→自动拉产物）/ status / logs（JSON 解码）/
+  output / quota / list。引擎与 notebook 模板入仓 `kaggle/{engine,notebook,jobs.example.json,README.md}`
+- 推理 = **Wan2GP 张量并行**（非 ComfyUI；fork 自 AIQUEST Academy T4×2 notebook，去 Gradio/隧道改
+  Commit 批处理），权重与 Colab 同源（Comfy-Org INT8）；变体 fused=Ref2VA（≤3 参考图，对应 ref2v）
+- **首测通（2026-11-23）**：下载 39GB 2m44s（236MB/s）+ 加载 195s + **352×640·73帧·4步 = 60s/条**，
+  零 CU（45h GPU 时/周配额，账号仅 T4×2）；画质/内搭三黑/提示词透传全部生效，带 32kHz 立体声
+- **平台坑固化**：push --timeout >1500s 会无限排队（调度器等大空位）；并发批会话上限 2；
+  output 拉取 429 退避；RUNNING 期 logs 返回空；需 enable_internet
+- 参考图自动打包私有 Dataset 注入 `/kaggle/input/`；时长为固定 8 档（非任意 17k+5 格点），
+  非精确档自动就近并警告
+
 ## [0.1.2] - 2026-11-22
 
 > 生图便宜档复活：**z-image-turbo（× T4）与 qwen-image-2.1-turbo（× L4）按 ComfyUI 官方教程接入**

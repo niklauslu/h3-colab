@@ -1,0 +1,68 @@
+# Kaggle T4×2 · H3 视频批处理线
+
+> 推理引擎 = **Wan2GP**（DeepBeepMeep）的张量并行 H3 路径，fork 自
+> [AIQUEST Academy 的 T4×2 notebook](https://www.kaggle.com/code/gattootv/minimax-h3-turbo-int8-video-audio-reuploaded)
+> （去 Gradio/隧道，改 Commit 批处理）。权重与 Colab 管线同源（Comfy-Org INT8，DeepBeepMeep/MiniMax-H3）。
+> 实测首跑 2026-11-23：下载 39GB 2m44s（236MB/s）→ 加载 195s → **352×640·73帧·4步 = 60s/条**。
+> 控制：`h3ctl kaggle …`（见 `h3ctl/kaggle.go`）；本目录是它推送到 Kaggle 的 notebook 模板与引擎。
+
+## 前置（只做一次）
+
+```bash
+uv tool install kaggle --with six && kaggle auth login   # 浏览器授权一次; 凭据在 ~/.kaggle
+kaggle quota          # 看配额: 账号 45h GPU/周, 周一 UTC 刷新
+```
+
+## 日常用法（h3ctl, 主路径）
+
+```bash
+h3ctl kaggle gen --name demo --prompt-file 提示词.txt \
+    --ref 设定板1.jpg --ref 设定板2.jpg --ref-names "谢临, 404房" \
+    --seed 42 --resolution 480p --aspect 9:16 --seconds 5 --variant fused
+h3ctl kaggle status            # 无参=最近一次推送
+h3ctl kaggle logs --follow <slug>
+h3ctl kaggle output <slug>     # 产物回 outputs/
+h3ctl kaggle quota             # GPU 余量(45h/周)
+```
+
+- 单条模式 `--name/--prompt-file/--ref…` 或批量 `--jobs jobs.json`
+- 旗标必须放在位置参数之前（Go flag 惯例，guard 会拦）
+- gen 全自动：组 notebook → push(timeout 1500) → 轮询 → COMPLETE 后拉 `outputs/` 到本地 `outputs/<name>_<ts>/`
+- `--dry-run` 只组 notebook 落盘供检查
+
+## 文件
+
+| 文件 | 作用 |
+|---|---|
+| `engine/run_h3_batch.py` | 批处理引擎（1699 行原引擎 + run_batch 任务循环；29 参数全关键字传参） |
+| `notebook/step1_download.py` | notebook Step 1 模板（装依赖+下载权重，`__H3_VARIANT__` 占位） |
+| `notebook/step2_batch.py` | notebook Step 2 模板（`__JOBS_JSON__` 占位） |
+| `jobs.example.json` | 任务清单 schema（h3ctl kaggle gen --jobs 用） |
+
+## 任务字段（jobs.json）
+
+| 字段 | 值域 | 说明 |
+|---|---|---|
+| name / seed | 任意 | 产物命名与种子 |
+| prompt 或 prompt_file | H3 结构化提示词 | `subject_definitions:` 全文**原样透传**（引擎不做改写） |
+| resolution | 360p/480p/540p/720p | 竖屏 9:16 实际 = 352×640 / 480×832 / 544×960 / 704×1280 |
+| duration | 3/4.5/5/6.5/8/10/12/15 | **固定 8 档**（秒）；其他秒数取最近档，h3ctl 会警告 |
+| aspect | 9:16/16:9/1:1/4:3/3:4 | 竖屏短剧用 9:16 |
+| steps | 4（fast）/6/8 | 蒸馏 4 步为主 |
+| refs | 本地路径数组 ≤3 | h3ctl 自动建私有 Dataset 注入 `/kaggle/input/…`；fused 变体才支持 |
+| ref_names | 逗号分隔 | 写进 subject_definitions 的称呼 |
+
+## 已知限制与坑（全部实测）
+
+- **T4 无 BF16/FP8**：attention 走 FP16（q/k RMS 归一化安全），残差流保持 BF16——引擎处理，无需配置
+- **`--timeout` 别设长**：3600s 会无限排队（调度器等大空位）；h3ctl 默认 1500s
+- **并发上限 2** 个批 GPU 会话；API 有 429 限流（h3ctl 拉取内置退避）
+- 产物在 `/kaggle/working/outputs/`（约 20GB 上限），Commit 结束才能拉取；RUNNING 期日志接口返回空
+- 权重每批 HF 直连（2m44s@236MB/s）；若日后做 Kaggle Dataset，Step 1 会自动识别挂载并跳过下载
+- **时长档是固定菜单**，不像 Colab 外壳任意 17k+5 格点——差 0.7s 内后期裁切吸收
+- 竖屏成片上限 720p（704×1280）；正式 HD 仍走 Colab A100 768×1344，Kaggle 适合草稿/抽卡/低成本量产
+
+## 致谢与许可
+
+引擎基于 AIQUEST Academy notebook（Wan2GP © DeepBeepMeep）修改；模型权重复用
+Comfy-Org/DeepBeepMeep 的 MiniMax H3 INT8 重打包，受 MiniMax H3 Community License 约束（地域限制见上游）。
