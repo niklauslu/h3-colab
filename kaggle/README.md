@@ -25,18 +25,19 @@ h3ctl kaggle output <slug>     # 产物回 outputs/
 h3ctl kaggle quota             # GPU 余量(45h/周)
 ```
 
-- 单条模式 `--name/--prompt-file/--ref…` 或批量 `--jobs jobs.json`
+- 单条模式 `--name/--prompt-file/--ref…` 或批量 `--jobs jobs.json`（`prompt_file` 自动展开全文）
 - 旗标必须放在位置参数之前（Go flag 惯例，guard 会拦）
-- gen 全自动：组 notebook → push(timeout 1500) → 轮询 → COMPLETE 后拉 `outputs/` 到本地 `outputs/<name>_<ts>/`
-- `--dry-run` 只组 notebook 落盘供检查
+- gen 全自动：预建外推 Dataset → 组 notebook → push → 轮询 → COMPLETE 后拉 `outputs/` 到本地 `outputs/<name>_<ts>/`
+- `--timeout` 缺省**按任务量自动估算**（kernel 执行上限，见下方坑清单）；`--dry-run` 只组 notebook 落盘供检查
+- 批量跑分镜最省：一个 kernel 连跑多条，模型只下载加载一次（全集 7 条 ≈1.5h 配额）
 
 ## 文件
 
 | 文件 | 作用 |
 |---|---|
-| `engine/run_h3_batch.py` | 批处理引擎（1699 行原引擎 + run_batch 任务循环；29 参数全关键字传参） |
+| `engine/run_h3_batch.py` | 批处理引擎（原引擎 + run_batch 任务循环；29 参数全关键字传参） |
 | `notebook/step1_download.py` | notebook Step 1 模板（装依赖+下载权重，`__H3_VARIANT__` 占位） |
-| `notebook/step2_batch.py` | notebook Step 2 模板（`__JOBS_JSON__` 占位） |
+| `notebook/step2_batch.py` | notebook Step 2 模板（`__JOBS_JSON__`/`__PUSH_DS__` 占位 + 逐条外推钩子） |
 | `jobs.example.json` | 任务清单 schema（h3ctl kaggle gen --jobs 用） |
 
 ## 任务字段（jobs.json）
@@ -49,17 +50,20 @@ h3ctl kaggle quota             # GPU 余量(45h/周)
 | duration | 3/4.5/5/6.5/8/10/12/15 | **固定 8 档**（秒）；其他秒数取最近档，h3ctl 会警告 |
 | aspect | 9:16/16:9/1:1/4:3/3:4 | 竖屏短剧用 9:16 |
 | steps | 4（fast）/6/8 | 蒸馏 4 步为主 |
-| refs | 本地路径数组 ≤3 | h3ctl 自动建私有 Dataset 注入 `/kaggle/input/…`；fused 变体才支持 |
+| refs | 本地路径数组 ≤3 | **base64 内联进 notebook**（压缩至长边 1024 JPEG），kernel 内写盘 `/kaggle/working/refs/`；fused 变体才支持 |
 | ref_names | 逗号分隔 | 写进 subject_definitions 的称呼 |
 
 ## 已知限制与坑（全部实测）
 
 - **T4 无 BF16/FP8**：attention 走 FP16（q/k RMS 归一化安全），残差流保持 BF16——引擎处理，无需配置
-- **`--timeout` 别设长**：3600s 会无限排队（调度器等大空位）；h3ctl 默认 1500s
+- **`--timeout` = kernel 执行时长上限**（不是调度参数）：不足会被平台 SIGKILL（exit 137），已落盘条目不丢；h3ctl 缺省按任务量自动估算；**长 timeout 不影响调度**（实测 5508s 也是 61 秒开跑）
+- **notebook 源文件上限 1MB**：参考图内联超限 = 400 Bad Request（无明确提示）；h3ctl 压图 + 组装后 >950KB 主动报错
 - **并发上限 2** 个批 GPU 会话；API 有 429 限流（h3ctl 拉取内置退避）
-- 产物在 `/kaggle/working/outputs/`（约 20GB 上限），Commit 结束才能拉取；RUNNING 期日志接口返回空
-- 权重每批 HF 直连（2m44s@236MB/s）；若日后做 Kaggle Dataset，Step 1 会自动识别挂载并跳过下载
-- **时长档是固定菜单**，不像 Colab 外壳任意 17k+5 格点——差 0.7s 内后期裁切吸收
+- 产物在 `/kaggle/working/outputs/`（约 20GB 上限）；**Output 只在 Commit 终态打包**，RUNNING 期接口不可用——增量走逐条外推 Dataset
+- **逐条外推**：每条 BATCH_RESULT 后 kernel 自动推 `out-<kernel名>` Dataset 新 version，本地增量拉：
+  `kaggle datasets download lucong512/out-<slug> -f <mp4> -p 目录 --force`
+- 权重每批 HF 直连（~3min@236MB/s）；若日后做 Kaggle Dataset，Step 1 会自动识别挂载并跳过下载
+- **时长档是固定菜单**，不像 Colab 外壳任意 17k+5 格点——差 0.7s 内后期裁切吸收；引擎对小数 duration 剥尾零（整十数安全）
 - 竖屏成片上限 720p（704×1280）；正式 HD 仍走 Colab A100 768×1344，Kaggle 适合草稿/抽卡/低成本量产
 
 ## 致谢与许可

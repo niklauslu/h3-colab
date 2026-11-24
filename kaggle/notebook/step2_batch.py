@@ -2,7 +2,7 @@
 # 产物: /kaggle/working/outputs/*.mp4 + batch_results.json(逐条耗时/显存峰值)
 import os, sys, json, codecs, re, time, subprocess, glob, threading
 
-JOBS = json.load(open("jobs_injected.json"))
+__JOBS_JSON__
 
 if os.path.exists("h3_settings.json"):  # Step 1 的选择(变体/模型目录), Commit 模式下两格同一会话, 直接读
     for k, v in json.load(open("h3_settings.json")).items():
@@ -45,6 +45,32 @@ def _watch_ram():
 
 threading.Thread(target=_watch_ram, daemon=True).start()
 
+# ---- 逐条外推: 每条 BATCH_RESULT 后台推 outputs Dataset version, 本地可增量拉取 ----
+_PUSH_DS = "__PUSH_DS__"  # h3ctl 注入 owner/slug; 空串=关闭
+_PUSHED = set()
+
+
+def _push_one(ds, path):
+    base = os.path.basename(path)
+    if base in _PUSHED or not os.path.isfile(path):
+        return
+    _PUSHED.add(base)
+
+    def _run():
+        try:
+            md = os.path.join("/kaggle/working/outputs", "dataset-metadata.json")
+            if not os.path.exists(md):  # dataset_create_version 要求目录带 metadata(14:27 批实测缺它=每条 push failed)
+                json.dump({"title": ds.split("/", 1)[1], "id": ds, "licenses": [{"name": "CC0-1.0"}]}, open(md, "w"))
+            from kaggle.api.kaggle_api_extended import KaggleApi
+            api = KaggleApi()
+            api.authenticate()  # kernel 内置凭据
+            api.dataset_create_version("/kaggle/working/outputs", "auto: " + base, dir_mode="skip")
+            print(f"\U0001f4e4 PUSHED {base} -> dataset {ds}", flush=True)
+        except Exception as e:
+            print(f"\u26a0\ufe0f push {base} failed: {e}", flush=True)
+
+    threading.Thread(target=_run, daemon=True).start()
+
 # 按字节读, 保住 \r: 引擎用回车原地刷新进度行, 文本模式管道会把每次刷新变成一行
 decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 pending = ""
@@ -59,6 +85,15 @@ while True:
     if out:
         sys.stdout.write(out)
         sys.stdout.flush()
+        if _PUSH_DS:
+            for _line in out.split("\n"):
+                if _line.startswith("BATCH_RESULT "):
+                    try:
+                        _rec = json.loads(_line[len("BATCH_RESULT "):])
+                        if _rec.get("ok") and _rec.get("path"):
+                            _push_one(_PUSH_DS, _rec["path"])
+                    except Exception:
+                        pass
 sys.stdout.write(pending)
 sys.stdout.flush()
 rc = proc.wait()

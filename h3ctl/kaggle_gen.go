@@ -3,9 +3,17 @@ package main
 // kaggle_gen.go — h3ctl kaggle 命令入口与 gen 主流程。
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/jpeg"
+	_ "image/jpeg"
+	_ "image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +29,7 @@ func cmdKaggle(args []string) error {
              --name N  --prompt-file F  --ref 图.jpg(≤3, fused)  --ref-names "谢临, 女主"
              --seed 42  --resolution 360p|480p|540p|720p  --aspect 9:16  --seconds 5
              --steps 4  --variant fused|pdmd|dmad|official  --jobs jobs.json(批量)
-             --timeout 1500(勿调高, 调度器会等大空位)  --dry-run
+             --timeout N(kernel 执行上限秒数, 缺省按任务量自动估算)  --dry-run
   status [slug]       最新运行状态(无参读 ~/.h3ctl/kaggle_state.json)
   logs [slug] [--follow]   运行日志(RUNNING 期平台返回空, 属正常)
   output [slug] [-p 目录]  拉取产物(429 自动退避)
@@ -140,7 +148,7 @@ func cmdKaggleGen(args []string) error {
 	shift := fs.Float64("shift", 3.0, "sigma shift")
 	variant := fs.String("variant", "fused", "fused|pdmd|dmad|official")
 	jobsFile := fs.String("jobs", "", "批量任务清单 JSON(给了则忽略单条旗标)")
-	timeout := fs.Int("timeout", kaggleMaxTime, "kernels push 超时秒数(勿调高: 更长会无限排队)")
+	timeout := fs.Int("timeout", 0, "kernel 执行上限秒数(缺省按任务量自动估算; 0=auto)")
 	dryRun := fs.Bool("dry-run", false, "只组 notebook 不推送")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -150,9 +158,6 @@ func cmdKaggleGen(args []string) error {
 	}
 	if err := hasBinary("kaggle"); err != nil {
 		return err
-	}
-	if *timeout > kaggleMaxTime {
-		warnf(kaggleMod, "--timeout %d 超过 %d: 调度器会等大空位, 大概率无限排队(实测教训)", *timeout, kaggleMaxTime)
 	}
 
 	// ---- 组任务清单 ----
@@ -167,6 +172,17 @@ func cmdKaggleGen(args []string) error {
 		}
 		if len(jobs) == 0 {
 			return fmt.Errorf("jobs 文件为空")
+		}
+		for i, j := range jobs { // prompt_file 展开为全文(引擎只认 prompt 字段)
+			if pf, ok := j["prompt_file"].(string); ok && pf != "" {
+				pb, err := os.ReadFile(pf)
+				if err != nil {
+					return fmt.Errorf("任务 %d prompt_file 读取失败: %w", i, err)
+				}
+				if s, _ := j["prompt"].(string); strings.TrimSpace(s) == "" {
+					j["prompt"] = string(pb)
+				}
+			}
 		}
 		infof(kaggleMod, "批量清单 %s: %d 条", *jobsFile, len(jobs))
 	} else {
@@ -212,12 +228,19 @@ func cmdKaggleGen(args []string) error {
 		jobs = []map[string]any{job}
 	}
 
+	// ---- timeout: 0=auto 按任务量估算(语义=kernel 执行上限, 不足会被平台 SIGKILL=exit 137, 11/24 实测) ----
+	if *timeout == 0 {
+		*timeout = kaggleTimeoutAuto(jobs)
+		infof(kaggleMod, "timeout 自动估算: %ds (%d 条)", *timeout, len(jobs))
+	}
+
 	user, err := kaggleUser()
 	if err != nil {
 		return err
 	}
 
-	// ---- 参考图 → 私有 Dataset(引擎只认 /kaggle/input 路径) ----
+	// ---- 参考图 base64 内联(≤3 张 ~1.5MB; Dataset 注入已弃用, 见 kaggleInlineRefs 注释) ----
+	var refsPreload string
 	needRefs := false
 	for _, j := range jobs {
 		rawAny, okAny := j["refs"].([]any)
@@ -228,11 +251,10 @@ func cmdKaggleGen(args []string) error {
 		}
 	}
 	if needRefs {
-		dsSlug, err := kaggleUploadRefs(*name, user, jobs)
+		refsPreload, err = kaggleInlineRefs(jobs)
 		if err != nil {
 			return err
 		}
-		startf(kaggleMod, "参考图 Dataset: %s → notebook 内 /kaggle/input/%s/", dsSlug, strings.SplitN(dsSlug, "/", 2)[1])
 	}
 
 	// ---- 组 notebook ipynb(引擎与模板读仓库文件, 惯例同 uploadBootstrap) ----
@@ -255,10 +277,16 @@ func cmdKaggleGen(args []string) error {
 		return err
 	}
 	q3 := strings.Repeat("\x27", 3)
-	// 引擎全文作为 ENGINE_CODE 前置注入(step2_batch.py 模板引用该变量写盘为 run_h3_batch.py)
-	s2 := "ENGINE_CODE = r" + q3 + string(engine) + q3 + "\n\n" +
-		"JOBS = json.loads(r" + q3 + string(jb) + q3 + ")\n\n" +
-		strings.ReplaceAll(string(step2), "__JOBS_JSON__", string(jb))
+	slug := fmt.Sprintf("h3-%s-%s", kaggleSafeSlug(*name), time.Now().Format("0102-1504"))
+	pushDS := user + "/out-" + slug // 逐条外推 Dataset(kernel 内每条 BATCH_RESULT 后推 version, 本地可增量拉)
+	// 引擎全文作为 ENGINE_CODE 前置注入(step2_batch.py 模板引用该变量写盘为 run_h3_batch.py);
+	// 模板的 __JOBS_JSON__ 占位行替换为内联 jobs(模板不得再硬编码 JOBS 赋值, 否则覆盖内联值后 open 不存在的文件 — 11/24 实测教训)
+	s2 := refsPreload +
+		"ENGINE_CODE = r" + q3 + string(engine) + q3 + "\n\n" +
+		strings.ReplaceAll(
+			strings.ReplaceAll(string(step2), "__JOBS_JSON__",
+				"JOBS = json.loads(r"+q3+string(jb)+q3+")"),
+			"__PUSH_DS__", pushDS)
 	md := fmt.Sprintf(`<h2>🎬 H3 T4×2 批处理（h3ctl kaggle · %s 变体 · %d 条）</h2>
 <p>fork 自 <a href="https://www.kaggle.com/code/gattootv/minimax-h3-turbo-int8-video-audio-reuploaded">AIQUEST Academy · Wan2GP T4×2 notebook</a>（致谢 AIQUEST / DeepBeepMeep），去 Gradio/隧道，Commit 后台批处理。产物与 <code>batch_results.json</code> 在 <code>/kaggle/working/outputs/</code>。</p>
 <p><b>设置</b>：Accelerator = GPU T4 x2 · Internet = On · Save &amp; Run All (Commit)</p>`, *variant, len(jobs))
@@ -278,8 +306,10 @@ func cmdKaggleGen(args []string) error {
 	if err != nil {
 		return err
 	}
+	if len(nbBody) > 950*1024 { // Kaggle notebook 源上限 1MB(11/24 实测超限=400 Bad Request), 留 50KB 余量
+		return fmt.Errorf("notebook %.0fKB 超过 Kaggle 1MB 上限(参考图太多或太大)", float64(len(nbBody))/1024)
+	}
 
-	slug := fmt.Sprintf("h3-%s-%s", kaggleSafeSlug(*name), time.Now().Format("0102-1504"))
 	workDir, err := os.MkdirTemp("", "h3kaggle")
 	if err != nil {
 		return err
@@ -294,7 +324,7 @@ func cmdKaggleGen(args []string) error {
 		"id": user + "/" + slug, "title": slug, "code_file": slug + ".ipynb",
 		"language": "python", "kernel_type": "notebook", "is_private": true,
 		"enable_gpu": true, "enable_tpu": false, "enable_internet": true,
-		"dataset_sources": []any{}, "competition_sources": []any{},
+		"dataset_sources": []any{}, "competition_sources": []any{}, // 参考图走内联, 不挂 Dataset
 		"kernel_sources": []any{}, "model_sources": []any{},
 		"machine_shape": "NvidiaTeslaT4",
 	}
@@ -312,6 +342,11 @@ func cmdKaggleGen(args []string) error {
 	if *dryRun {
 		okf(kaggleMod, "dry-run: notebook 就绪 %s (%d 条任务, %s 变体, 引擎 %d 行)", workDir, len(jobs), *variant, strings.Count(string(engine), "\n"))
 		return nil
+	}
+
+	// ---- 逐条外推的落点 Dataset 需先存在(kernel 内推 version 才有目标) ----
+	if err := kaggleEnsureOutDataset(user, "out-"+slug); err != nil {
+		return err
 	}
 
 	// ---- 推送 ----
@@ -357,15 +392,77 @@ func dest4name(name string) string {
 }
 
 // kaggleUploadRefs — 参考图打包私有 Dataset, jobs 里改写为 /kaggle/input/<slug>/<basename>
-func kaggleUploadRefs(name, user string, jobs []map[string]any) (string, error) {
-	slug := fmt.Sprintf("refs-%s-%s", kaggleSafeSlug(name), time.Now().Format("0102-1504"))
-	id := user + "/" + slug
-	workDir, err := os.MkdirTemp("", "h3refs")
+// shrinkInlineImg — 参考图内联前统一压到长边 ≤1280 的 JPEG(白底)。
+// 原因: Kaggle notebook 源文件上限 1MB, 原图(设定板 ~1.2MB)base64 必超 → 400 Bad Request(11/24 实测);
+// Qwen3-VL 编码参考图前本就会 resize, 长边 1280 视觉无损。最近邻缩放足够。
+func shrinkInlineImg(path string) ([]byte, error) {
+	f, err := os.Open(path)
 	if err != nil {
-		return "", err
+		return nil, err
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	if err != nil {
+		return nil, fmt.Errorf("参考图解码失败 %s: %w", path, err)
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	const maxSide = 1024 // 1280 时批量多图任务 ipynb 会超 Kaggle 1MB 上限(11/24 实测), 1024 对 Qwen3-VL 参考编码无损
+	nw, nh := w, h
+	if maxSide < w || maxSide < h {
+		if w >= h {
+			nw, nh = maxSide, h*maxSide/w
+		} else {
+			nw, nh = w*maxSide/h, maxSide
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	draw.Draw(dst, dst.Bounds(), &image.Uniform{color.White}, image.Point{}, draw.Src) // 白底接透明通道
+	for y := 0; y < nh; y++ {
+		sy := b.Min.Y + y*h/nh
+		for x := 0; x < nw; x++ {
+			dst.Set(x, y, img.At(b.Min.X+x*w/nw, sy))
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 85}); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// kaggleEnsureOutDataset — 预创建逐条外推的产物 Dataset(kernel 内每条 BATCH_RESULT 后推 version 的目标)。
+// datasets create 要求至少一个文件, 放 README 占位; 已存在视为就绪(重跑同名场景)。
+func kaggleEnsureOutDataset(user, slug string) error {
+	id := user + "/" + slug
+	workDir, err := os.MkdirTemp("", "h3out")
+	if err != nil {
+		return err
 	}
 	defer os.RemoveAll(workDir)
-	count := 0
+	os.WriteFile(filepath.Join(workDir, "README.md"), []byte("# h3 batch outputs (auto push per job)\n"), 0o644)
+	meta := map[string]any{"title": slug, "id": id, "licenses": []map[string]string{{"name": "CC0-1.0"}}}
+	mb, _ := json.MarshalIndent(meta, "", "  ")
+	os.WriteFile(filepath.Join(workDir, "dataset-metadata.json"), mb, 0o644)
+	startf(kaggleMod, "预创建产物 Dataset %s…", id)
+	out, err := kaggleOut("datasets", "create", "-p", workDir)
+	if err != nil && !strings.Contains(out, "exist") && !strings.Contains(out, "409") && !strings.Contains(out, "Conflict") {
+		return fmt.Errorf("outputs dataset 创建失败: %v | %s", err, truncate([]byte(out)))
+	}
+	for i := 0; i < 12; i++ {
+		time.Sleep(10 * time.Second)
+		if sOut, err := kaggleOut("datasets", "status", id); err == nil && strings.Contains(sOut, "ready") {
+			okf(kaggleMod, "产物 Dataset 就绪: %s (kernel 每条完成自动推 version, 增量拉取: kaggle datasets download %s)", id, id)
+			return nil
+		}
+	}
+	return fmt.Errorf("outputs dataset 转换超时: %s", id)
+}
+
+// kaggleInlineRefs — 参考图压缩后 base64 内联: 返回 kernel 前置写盘代码, 并把 jobs 的 refs 改写为 /kaggle/working/refs/<base>.jpg。
+// 弃用 Dataset 注入: dataset_sources 填对后新建 Dataset 仍可能不挂载到 /kaggle/input(11/24 三连实测, 疑似分发延迟)。
+func kaggleInlineRefs(jobs []map[string]any) (string, error) {
+	seen := map[string]string{} // kernel 内文件名 → b64(同图多任务复用)
 	for _, j := range jobs {
 		var raw []any
 		switch v := j["refs"].(type) {
@@ -382,43 +479,35 @@ func kaggleUploadRefs(name, user string, jobs []map[string]any) (string, error) 
 		fixed := make([]any, 0, len(raw))
 		for _, r := range raw {
 			local, _ := r.(string)
-			b, err := os.ReadFile(local)
-			if err != nil {
-				return "", fmt.Errorf("参考图读取失败 %s: %w", local, err)
+			kname := strings.TrimSuffix(filepath.Base(local), filepath.Ext(local)) + ".jpg" // 统一压成 JPEG
+			b64, ok := seen[kname]
+			if !ok {
+				b, err := shrinkInlineImg(local)
+				if err != nil {
+					return "", err
+				}
+				b64 = base64.StdEncoding.EncodeToString(b)
+				seen[kname] = b64
+				infof(kaggleMod, "  %s (%.0fKB → %.0fKB b64)", filepath.Base(local), float64(len(b64))*3/4/1024, float64(len(b64))/1024)
 			}
-			base := filepath.Base(local)
-			if err := os.WriteFile(filepath.Join(workDir, base), b, 0o644); err != nil {
-				return "", err
-			}
-			fixed = append(fixed, "/kaggle/input/"+slug+"/"+base)
-			count++
+			fixed = append(fixed, "/kaggle/working/refs/"+kname)
 		}
 		j["refs"] = fixed
 	}
-	meta := map[string]any{"title": slug, "id": id, "licenses": []map[string]string{{"name": "CC0-1.0"}}}
-	mb, err := json.MarshalIndent(meta, "", "  ")
-	if err != nil {
-		return "", err
+	if len(seen) == 0 {
+		return "", nil
 	}
-	if err := os.WriteFile(filepath.Join(workDir, "dataset-metadata.json"), mb, 0o644); err != nil {
-		return "", err
+	var b strings.Builder
+	b.WriteString("import base64, os\n_REFS_B64 = {\n")
+	for kname, b64 := range seen {
+		fmt.Fprintf(&b, "  %q: %q,\n", kname, b64)
 	}
-	startf(kaggleMod, "上传参考图 Dataset %s (%d 张)…", id, count)
-	if out, err := kaggleOut("datasets", "create", "-p", workDir); err != nil {
-		return "", fmt.Errorf("datasets create 失败: %v | %s", err, truncate([]byte(out)))
-	}
-	for i := 0; i < 20; i++ { // Kaggle 侧转换异步, 轮询到 ready
-		time.Sleep(15 * time.Second)
-		if sOut, err := kaggleOut("datasets", "status", id); err == nil && strings.Contains(sOut, "ready") {
-			okf(kaggleMod, "Dataset 就绪: %s", id)
-			return id, nil
-		} else if i == 19 {
-			return "", fmt.Errorf("Dataset %s 转换超时: %v | %s", id, err, truncate([]byte(sOut)))
-		} else {
-			waitf(kaggleMod, "Dataset 转换中… (%d/20)", i+1)
-		}
-	}
-	return id, nil
+	b.WriteString("}\n")
+	b.WriteString("os.makedirs(\"/kaggle/working/refs\", exist_ok=True)\n")
+	b.WriteString("for _n, _b in _REFS_B64.items():\n")
+	b.WriteString("    open(os.path.join(\"/kaggle/working/refs\", _n), \"wb\").write(base64.b64decode(_b))\n")
+	b.WriteString("print(f\"\\u2705 refs extracted: {len(_REFS_B64)}\", flush=True)\n\n")
+	return b.String(), nil
 }
 
 // kagglePull — 拉产物到 dest, 打印 batch_results 摘要

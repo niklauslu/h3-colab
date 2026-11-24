@@ -1729,7 +1729,10 @@ def run_batch(job_file):
         seed = int(job.get("seed") or 0)
         res_key = RES_KEYS[str(job.get("resolution") or "480p")]
         asp_key = ASPECT_KEYS[job.get("aspect") or "9:16"]
-        dur_key = DUR_KEYS[str(job.get("duration") or "5").rstrip("0").rstrip(".") if "duration" in job else "5"]
+        _d = str(job.get("duration") or "5") if "duration" in job else "5"
+        if "." in _d:  # 剥小数尾零("5.0"->"5"); 整十数"10"不许剥(rstrip误伤=KeyError, 11/24实测)
+            _d = _d.rstrip("0").rstrip(".")
+        dur_key = DUR_KEYS[_d]
         sampler = job.get("sampler") or "res_multistep"
         shift = float(job.get("shift") or 3.0)
         print(f"\n{'#' * 70}\n# BATCH {idx + 1}/{len(jobs)}: {name} | {res_key} {asp_key} {dur_key} | {steps} steps {sampler} shift {shift} | seed {seed} | {len(refs)} refs\n{'#' * 70}", flush=True)

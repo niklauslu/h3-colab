@@ -18,9 +18,37 @@ import (
 
 const (
 	kaggleMod     = "kaggle"
-	kaggleMaxTime = 1500 // kernels push --timeout 上限(秒); 更长会无限排队(实测教训)
-	kagglePollSec = 60   // 状态轮询间隔
+	kagglePollSec = 60 // 状态轮询间隔
 )
+
+// kaggleFramesOf — 时长档键 → 帧数(引擎 DURATIONS 同源), 用于 timeout 自动估算
+func kaggleFramesOf(durKey string) int {
+	frames := map[string]int{"3": 73, "4.5": 107, "5": 124, "6.5": 158, "8": 192, "10": 243, "12": 294, "15": 362}
+	if f, ok := frames[durKey]; ok {
+		return f
+	}
+	return 124
+}
+
+// kaggleTimeoutAuto — 按任务清单估算 kernel 执行秒数(--timeout 的真实语义是执行上限, 超时被平台 SIGKILL=exit 137, 11/24 实测):
+// 固定 420s(下载+加载) + 每条(prompt 编码+VAE ~150s + 去噪 帧数×2.2s×分辨率系数) + 收尾 300s
+func kaggleTimeoutAuto(jobs []map[string]any) int {
+	est := 420 + 300
+	resCoef := map[string]float64{"360p": 0.5, "480p": 1.0, "540p": 1.3, "720p": 2.2}
+	for _, j := range jobs {
+		res, _ := j["resolution"].(string)
+		if res == "" {
+			res = "480p"
+		}
+		coef := resCoef[res]
+		if coef == 0 {
+			coef = 1.0
+		}
+		dur, _ := j["duration"].(string)
+		est += 150 + int(float64(kaggleFramesOf(dur))*2.2*coef)
+	}
+	return est
+}
 
 // ---------- kaggle CLI 封装(惯例同 colab.go: 合并 stdout/stderr, 错误附输出) ----------
 

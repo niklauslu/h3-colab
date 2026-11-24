@@ -30,10 +30,19 @@
   Commit 批处理），权重与 Colab 同源（Comfy-Org INT8）；变体 fused=Ref2VA（≤3 参考图，对应 ref2v）
 - **首测通（2026-11-23）**：下载 39GB 2m44s（236MB/s）+ 加载 195s + **352×640·73帧·4步 = 60s/条**，
   零 CU（45h GPU 时/周配额，账号仅 T4×2）；画质/内搭三黑/提示词透传全部生效，带 32kHz 立体声
-- **平台坑固化**：push --timeout >1500s 会无限排队（调度器等大空位）；并发批会话上限 2；
-  output 拉取 429 退避；RUNNING 期 logs 返回空；需 enable_internet
-- 参考图自动打包私有 Dataset 注入 `/kaggle/input/`；时长为固定 8 档（非任意 17k+5 格点），
-  非精确档自动就近并警告
+- **平台坑固化（11/24 更新）**：`--timeout` 是 **kernel 执行时长上限**而非调度参数——不足被平台
+  SIGKILL（exit 137，已落盘条目不丢），h3ctl 缺省按任务量自动估算（420+300s 固定 + 每条
+  150+帧数×2.2s×分辨率系数）；**长 timeout 不影响调度**（5508s 也是 61 秒开跑）。并发批会话上限 2；
+  output 拉取 429 退避；RUNNING 期 logs 返回空；需 enable_internet；**notebook 源文件上限 1MB**
+  （超限=无提示 400，h3ctl 组装后 >950KB 主动报错）
+- 参考图 **base64 内联进 notebook**（弃用 Dataset 注入——dataset_sources 填对仍不挂载 /kaggle/input，
+  三连实测；内联前压缩至长边 1024 JPEG，Qwen3-VL 编码前本就 resize 视觉无损）；
+  时长为固定 8 档（非任意 17k+5 格点），非精确档自动就近并警告；引擎对小数 duration 剥尾零
+- **逐条外推**：每条 BATCH_RESULT 后 kernel 自动推 `out-<kernel名>` Dataset 新 version（kernel 自带
+  凭据，dir_mode=skip 增量），RUNNING 期即可增量拉取；gen 时自动预建该 Dataset
+- **EP02 全集实战（2026-11-24）**：`--jobs` 批量（含 prompt_file 展开）单 kernel 连跑 7 条 1h26m；
+  480p 竖屏 10s 档 ≈613-664s/条、12s 档 980s、8s 档 352s；**E01–E09 全集交付**
+  （AIDuanJu `out/ep02/video/E0X-kaggle-480p.mp4`，抽帧验收三角色/道具/双场景一致性全命中）
 
 ## [0.1.2] - 2026-11-22
 
