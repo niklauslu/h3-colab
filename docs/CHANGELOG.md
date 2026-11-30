@@ -1,6 +1,21 @@
+## 2026-11-25 h3ctl kaggle gen 新增 --ref-mode dataset（参考图 Dataset 挂载，治 b64 内联 1MB 上限）
+
+- **问题**：b64 内联受 notebook 1MB 源上限约束（unique 参考图 >6 张必超，EP04 实测 8 张 1075KB 被拒）。
+- **新通路**：`--ref-mode dataset` 把全部 unique 参考图打包 Dataset（shrinkInlineImg 压 ≤1024 JPEG）→ 轮询 ready → **分发硬门禁：轮询 datasets files 直到全部 jpg 可见（上限 20 分钟）+60s 缓冲** → 推 kernel（dataset_sources 挂载，refs 改写 /kaggle/input/<slug>/，notebook 只剩 ~100KB）。`auto` 按内联体积自动选（b64 总量 >600KB 走 dataset）。
+- **根因修正（11/25 实测）**：Dataset `ready` ≠ 可挂载——分发到 kernel 调度侧实测 **~14 分钟**（08:55 ready → 09:09 files 才全可见）；11/24 三连"挂载失败"与 11/25 首推 120s 缓冲仍空挂载均为此因。首推失败零 GPU 损失（engine 在模型加载后才读 refs，8 分钟即 COMPLETE）。
+- **状态**：硬门禁版已构建未实测跑通全集（EP04 因排队过久用户喊停，kernel 已删）。下次推送直接 `--ref-mode dataset` 验证。
+
 # Changelog
 
 所有显著变更记录于此。格式参考 Keep a Changelog。
+## 2026-11-30 Dataset 挂载"失败"真相破案: 路径少一层 datasets/ (CPU 探针实测)
+
+- **现象**: 11/24 三连与 11/25 两次 `--ref-mode dataset` 均 kernel 内 `/kaggle/input/<slug>/` FileNotFoundError; 曾误诊为"分发延迟 14 分钟"并加了 API files 可见性门禁(无效, 该次 files 24 秒即可见仍空挂载)。
+- **真相**(11/30 CPU 探针 kernel 实测): CLI 现行挂载布局是 **`/kaggle/input/datasets/<user>/<slug>/`**——多一层 `datasets/`。挂载机制完全正常, 新建 1 分钟的 Dataset 秒挂载; 所有失败均为 h3ctl 拼路径少一层。
+- **修复**: kaggleRefsDataset 改写 refs 为 `mountBase(user,slug)=/kaggle/input/datasets/<user>/<slug>/`; 端到端验证 BATCH_RESULT ok=true n_refs=2 ✓。
+- **附带**: 新增 `--ref-quality`(默认85)/`--ref-max-side`(默认1024) 旗标——6 张 unique 以上大批次 b64 超 1MB 时降质压入(EP06 实测 q60: 999KB→664KB)。
+- **结论**: dataset 模式复活, 大批次参考图不再受 1MB 约束; inline 仍为小批次快捷路径。
+
 
 ## [未发布]
 

@@ -50,14 +50,15 @@ h3ctl kaggle quota             # GPU 余量(45h/周)
 | duration | 3/4.5/5/6.5/8/10/12/15 | **固定 8 档**（秒）；其他秒数取最近档，h3ctl 会警告 |
 | aspect | 9:16/16:9/1:1/4:3/3:4 | 竖屏短剧用 9:16 |
 | steps | 4（fast）/6/8 | 蒸馏 4 步为主 |
-| refs | 本地路径数组 ≤3 | **base64 内联进 notebook**（压缩至长边 1024 JPEG），kernel 内写盘 `/kaggle/working/refs/`；fused 变体才支持 |
+| refs | 本地路径数组 ≤3（引擎硬上限） | **两条通路**（`--ref-mode`）：inline=base64 内联进 notebook（`--ref-quality`/`--ref-max-side` 可调，默认 1024/85），kernel 内写盘 `/kaggle/working/refs/`；dataset=打包私有 Dataset 挂载（张数不限），kernel 路径 **`/kaggle/input/datasets/<user>/<slug>/`**。大批次（≥6 张 unique）建议 dataset 或 inline+`--ref-quality 60` |
 | ref_names | 逗号分隔 | 写进 subject_definitions 的称呼 |
 
 ## 已知限制与坑（全部实测）
 
 - **T4 无 BF16/FP8**：attention 走 FP16（q/k RMS 归一化安全），残差流保持 BF16——引擎处理，无需配置
 - **`--timeout` = kernel 执行时长上限**（不是调度参数）：不足会被平台 SIGKILL（exit 137），已落盘条目不丢；h3ctl 缺省按任务量自动估算；**长 timeout 不影响调度**（实测 5508s 也是 61 秒开跑）
-- **notebook 源文件上限 1MB**：参考图内联超限 = 400 Bad Request（无明确提示）；h3ctl 压图 + 组装后 >950KB 主动报错
+- **notebook 源文件上限 1MB**：参考图内联超限 = 400 Bad Request（无明确提示）；h3ctl 压图 + 组装后 >950KB 主动报错（或改 `--ref-mode dataset` / `--ref-quality 60` 压体积）
+- **Dataset 挂载路径**：`/kaggle/input/datasets/<user>/<slug>/`（注意多一层 `datasets/`；11/24~25 的「挂载失败三连」实为路径少一层，11/30 探针破案并修复 mountBase）
 - **并发上限 2** 个批 GPU 会话；API 有 429 限流（h3ctl 拉取内置退避）
 - 产物在 `/kaggle/working/outputs/`（约 20GB 上限）；**Output 只在 Commit 终态打包**，RUNNING 期接口不可用——增量走逐条外推 Dataset
 - **逐条外推**：每条 BATCH_RESULT 后 kernel 自动推 `out-<kernel名>` Dataset 新 version，本地增量拉：

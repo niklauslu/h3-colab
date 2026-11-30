@@ -150,6 +150,9 @@ func cmdKaggleGen(args []string) error {
 	jobsFile := fs.String("jobs", "", "批量任务清单 JSON(给了则忽略单条旗标)")
 	timeout := fs.Int("timeout", 0, "kernel 执行上限秒数(缺省按任务量自动估算; 0=auto)")
 	dryRun := fs.Bool("dry-run", false, "只组 notebook 不推送")
+	refQualityF := fs.Int("ref-quality", 85, "参考图内联 JPEG 质量 shrinkInlineImg 重编码用; 大批次(≥6 张 unique)建议 60 以下压进 1MB")
+	refMaxSideF := fs.Int("ref-max-side", 1024, "参考图内联长边上限; 大批次建议 896/832")
+	refMode := fs.String("ref-mode", "auto", "auto|inline|dataset 参考图注入方式: inline=base64 内联(notebook 1MB 上限, ≤6 张); dataset=预建参考图 Dataset 等 ready 后挂 /kaggle/input(张数不限, 治内联超限; 11/24 三连失败根因=建完立刻推, 分发未完成); auto=按内联体积自动选")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -159,6 +162,7 @@ func cmdKaggleGen(args []string) error {
 	if err := hasBinary("kaggle"); err != nil {
 		return err
 	}
+	refQuality, refMaxSide = *refQualityF, *refMaxSideF
 
 	// ---- 组任务清单 ----
 	var jobs []map[string]any
@@ -239,8 +243,9 @@ func cmdKaggleGen(args []string) error {
 		return err
 	}
 
-	// ---- 参考图 base64 内联(≤3 张 ~1.5MB; Dataset 注入已弃用, 见 kaggleInlineRefs 注释) ----
+	// ---- 参考图注入: inline(b64, 有 1MB notebook 上限) 或 dataset(预建 Dataset 挂 /kaggle/input, 张数不限) ----
 	var refsPreload string
+	var refDatasetSlug string // dataset 模式的 slug(不带 user), 空=未用
 	needRefs := false
 	for _, j := range jobs {
 		rawAny, okAny := j["refs"].([]any)
@@ -251,9 +256,45 @@ func cmdKaggleGen(args []string) error {
 		}
 	}
 	if needRefs {
-		refsPreload, err = kaggleInlineRefs(jobs)
-		if err != nil {
-			return err
+		mode := *refMode
+		if mode == "auto" { // 按内联体积自动选: shrink 后 b64 总量 >600KB 就走 dataset(EP03 实测 678KB b64 可过, 留余量)
+			total := 0
+			seenSize := map[string]bool{}
+			for _, j := range jobs {
+				raw := kaggleRefsOf(j)
+				for _, r := range raw {
+					kname := strings.TrimSuffix(filepath.Base(r), filepath.Ext(r)) + ".jpg"
+					if seenSize[kname] {
+						continue
+					}
+					seenSize[kname] = true
+					b, err := shrinkInlineImg(r)
+					if err != nil {
+						return err
+					}
+					total += base64.StdEncoding.EncodedLen(len(b))
+				}
+			}
+			if total > 600*1024 {
+				mode = "dataset"
+				infof(kaggleMod, "ref-mode=auto: 内联 b64 约 %.0fKB 超 600KB 阈值 → 自动改走 dataset 挂载", float64(total)/1024)
+			} else {
+				mode = "inline"
+			}
+		}
+		switch mode {
+		case "inline":
+			refsPreload, err = kaggleInlineRefs(jobs)
+			if err != nil {
+				return err
+			}
+		case "dataset":
+			refDatasetSlug, err = kaggleRefsDataset(user, *name, jobs)
+			if err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("--ref-mode 需 auto|inline|dataset, 收到 %s", *refMode)
 		}
 	}
 
@@ -320,11 +361,15 @@ func cmdKaggleGen(args []string) error {
 	if err := os.WriteFile(filepath.Join(workDir, slug+".ipynb"), nbBody, 0o644); err != nil {
 		return err
 	}
+	dsSources := []any{}
+	if refDatasetSlug != "" {
+		dsSources = []any{user + "/" + refDatasetSlug}
+	}
 	meta := map[string]any{
 		"id": user + "/" + slug, "title": slug, "code_file": slug + ".ipynb",
 		"language": "python", "kernel_type": "notebook", "is_private": true,
 		"enable_gpu": true, "enable_tpu": false, "enable_internet": true,
-		"dataset_sources": []any{}, "competition_sources": []any{}, // 参考图走内联, 不挂 Dataset
+		"dataset_sources": dsSources, "competition_sources": []any{}, // inline 模式参考图走内联; dataset 模式挂参考图 Dataset
 		"kernel_sources": []any{}, "model_sources": []any{},
 		"machine_shape": "NvidiaTeslaT4",
 	}
@@ -392,6 +437,12 @@ func dest4name(name string) string {
 }
 
 // kaggleUploadRefs — 参考图打包私有 Dataset, jobs 里改写为 /kaggle/input/<slug>/<basename>
+// 参考图内联压缩参数(--ref-quality/--ref-max-side 可调, 默认同历史行为)
+var (
+	refQuality = 85
+	refMaxSide = 1024
+)
+
 // shrinkInlineImg — 参考图内联前统一压到长边 ≤1280 的 JPEG(白底)。
 // 原因: Kaggle notebook 源文件上限 1MB, 原图(设定板 ~1.2MB)base64 必超 → 400 Bad Request(11/24 实测);
 // Qwen3-VL 编码参考图前本就会 resize, 长边 1280 视觉无损。最近邻缩放足够。
@@ -407,7 +458,7 @@ func shrinkInlineImg(path string) ([]byte, error) {
 	}
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
-	const maxSide = 1024 // 1280 时批量多图任务 ipynb 会超 Kaggle 1MB 上限(11/24 实测), 1024 对 Qwen3-VL 参考编码无损
+	maxSide := refMaxSide // 1280 时批量多图任务 ipynb 会超 Kaggle 1MB 上限(11/24 实测); 1024 对 Qwen3-VL 参考编码无损; 大批次可经 --ref-max-side/--ref-quality 再压
 	nw, nh := w, h
 	if maxSide < w || maxSide < h {
 		if w >= h {
@@ -425,7 +476,7 @@ func shrinkInlineImg(path string) ([]byte, error) {
 		}
 	}
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 85}); err != nil {
+	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: refQuality}); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -459,8 +510,8 @@ func kaggleEnsureOutDataset(user, slug string) error {
 	return fmt.Errorf("outputs dataset 转换超时: %s", id)
 }
 
-// kaggleInlineRefs — 参考图压缩后 base64 内联: 返回 kernel 前置写盘代码, 并把 jobs 的 refs 改写为 /kaggle/working/refs/<base>.jpg。
-// 弃用 Dataset 注入: dataset_sources 填对后新建 Dataset 仍可能不挂载到 /kaggle/input(11/24 三连实测, 疑似分发延迟)。
+// kaggleInlineRefs — 参考图压缩后 base64 内联(小批次快捷路径; 大批次走 --ref-mode dataset): 返回 kernel 前置写盘代码, 并把 jobs 的 refs 改写为 /kaggle/working/refs/<base>.jpg。
+// 历史: 11/24 曾误判 Dataset 挂载不可靠而转 b64; 11/30 CPU 探针破案——挂载正常, 路径应为 /kaggle/input/datasets/<user>/<slug>(mountBase 已修)。dataset 模式已复活。
 func kaggleInlineRefs(jobs []map[string]any) (string, error) {
 	seen := map[string]string{} // kernel 内文件名 → b64(同图多任务复用)
 	for _, j := range jobs {
@@ -508,6 +559,117 @@ func kaggleInlineRefs(jobs []map[string]any) (string, error) {
 	b.WriteString("    open(os.path.join(\"/kaggle/working/refs\", _n), \"wb\").write(base64.b64decode(_b))\n")
 	b.WriteString("print(f\"\\u2705 refs extracted: {len(_REFS_B64)}\", flush=True)\n\n")
 	return b.String(), nil
+}
+
+// kaggleRefsOf — 取 job 的 refs 字段为 []string(兼容 []any / []string 两种存放)
+func kaggleRefsOf(j map[string]any) []string {
+	var out []string
+	switch v := j["refs"].(type) {
+	case []any:
+		for _, x := range v {
+			if s, ok := x.(string); ok {
+				out = append(out, s)
+			}
+		}
+	case []string:
+		out = v
+	}
+	return out
+}
+
+// mountBase — kernel 内 Dataset 挂载基路径。11/30 CPU 探针实测: CLI 现行布局是
+// /kaggle/input/datasets/<user>/<slug>/ (多一层 datasets/, 新旧 Dataset 均如此, 秒挂载);
+// 此前 /kaggle/input/<slug>/ 404 的"三连失败"与"分发延迟 14 分钟"皆为此路径误诊。
+func mountBase(user, slug string) string {
+	return "/kaggle/input/datasets/" + user + "/" + slug
+}
+
+// kaggleRefsDataset — 参考图打包 Dataset 并挂载(替代 b64 内联, 治 notebook 1MB 上限):
+// 收集全部 unique 参考图 → shrinkInlineImg 压成 ≤1024 JPEG → datasets create →
+// 轮询 ready 后【额外等 120s】再返回(11/24 三连失败根因=新建 Dataset 分发未完成就推 kernel,
+// /kaggle/input 挂载为空; ready 只代表转换完成, 分发到 kernel 调度侧还有延迟) →
+// jobs refs 改写为 /kaggle/input/<slug>/<base>.jpg。已存在同名 Dataset 直接复用(仍等 ready+120s)。
+func kaggleRefsDataset(user, name string, jobs []map[string]any) (string, error) {
+	slug := "refs-" + kaggleSafeSlug(name)
+	id := user + "/" + slug
+	seen := map[string]string{} // kernel 内文件名 → 本地源路径
+	for _, j := range jobs {
+		for _, r := range kaggleRefsOf(j) {
+			kname := strings.TrimSuffix(filepath.Base(r), filepath.Ext(r)) + ".jpg"
+			seen[kname] = r
+		}
+	}
+	workDir, err := os.MkdirTemp("", "h3refs")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(workDir)
+	for kname, local := range seen {
+		b, err := shrinkInlineImg(local)
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(workDir, kname), b, 0o644); err != nil {
+			return "", err
+		}
+	}
+	meta := map[string]any{"title": slug, "id": id, "licenses": []map[string]string{{"name": "CC0-1.0"}}}
+	mb, _ := json.MarshalIndent(meta, "", "  ")
+	if err := os.WriteFile(filepath.Join(workDir, "dataset-metadata.json"), mb, 0o644); err != nil {
+		return "", err
+	}
+	startf(kaggleMod, "参考图 Dataset %s(%d 张 unique, 压缩 JPEG)…", id, len(seen))
+	out, err := kaggleOutRetry("datasets", "create", "-p", workDir)
+	if err != nil && !strings.Contains(out, "exist") && !strings.Contains(out, "409") && !strings.Contains(out, "Conflict") {
+		return "", fmt.Errorf("参考图 Dataset 创建失败: %v | %s", err, truncate([]byte(out)))
+	}
+	// 轮询 ready(转换完成)
+	ready := false
+	for i := 0; i < 24; i++ {
+		time.Sleep(10 * time.Second)
+		if sOut, err := kaggleOut("datasets", "status", id); err == nil && strings.Contains(sOut, "ready") {
+			ready = true
+			break
+		}
+	}
+	if !ready {
+		return "", fmt.Errorf("参考图 Dataset 转换超时: %s", id)
+	}
+	// 分发硬门禁: ready 只代表转换完成, /kaggle/input 可挂载还依赖平台分发(11/25 实测 ~14 分钟)。
+	// 轮询 datasets files 直到全部 jpg 可见(上限 20 分钟), 再加 60s 缓冲。
+	deadline := time.Now().Add(20 * time.Minute)
+	for {
+		fOut, err := kaggleOut("datasets", "files", id)
+		visible := 0
+		if err == nil {
+			for kname := range seen {
+				if strings.Contains(fOut, kname) {
+					visible++
+				}
+			}
+		}
+		if visible == len(seen) {
+			break
+		}
+		if time.Now().After(deadline) {
+			return "", fmt.Errorf("参考图 Dataset 分发超时(20 分钟仅可见 %d/%d 张), 稍后重跑或改 --ref-mode inline", visible, len(seen))
+		}
+		infof(kaggleMod, "分发中: %d/%d 张可见, 30s 后复查…", visible, len(seen))
+		time.Sleep(30 * time.Second)
+	}
+	infof(kaggleMod, "全部参考图已可见, 再等 60s 分发缓冲…")
+	time.Sleep(60 * time.Second)
+	// jobs refs 改写为挂载路径
+	for _, j := range jobs {
+		var fixed []any
+		for _, r := range kaggleRefsOf(j) {
+			kname := strings.TrimSuffix(filepath.Base(r), filepath.Ext(r)) + ".jpg"
+			fixed = append(fixed, mountBase(user, slug)+"/"+kname)
+		}
+		j["refs"] = fixed
+	}
+	okf(kaggleMod, "参考图 Dataset 就绪: %s (%d 张, kernel 走 %s/)", id, len(seen), mountBase(user, slug))
+	return slug, nil
 }
 
 // kagglePull — 拉产物到 dest, 打印 batch_results 摘要
