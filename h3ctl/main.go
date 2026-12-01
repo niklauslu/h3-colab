@@ -15,7 +15,7 @@ import (
 	"os"
 )
 
-const version = "0.1.3"
+const version = "0.2.0"
 
 const usage = `h3ctl — H3 生产管线控制端 v` + version + `
 
@@ -38,6 +38,8 @@ const usage = `h3ctl — H3 生产管线控制端 v` + version + `
   h3ctl logs [会话] -n 30              VM 侧日志直出(setup|comfy|api|err|daemon|all)
   h3ctl kaggle <子命令>              Kaggle T4×2 H3 批处理线(gen/status/logs/output/quota/list)
                                        --follow 持续跟踪; h3ctl -v <命令> 开 DEBUG
+  h3ctl dashboard [--port 18080]     本地 Web 实时看板(Kaggle 批处理线 + Colab VM 线, 只读)
+                                       [--jobs X.json] 显式盯某清单 | --slug 盯某 kernel | --no-open
   ※ 控制台已由 ComfyUI 原生界面透传替代: 隧道自带 http://127.0.0.1:8189 (v0.1.1)
   h3ctl version                        版本
 `
@@ -75,6 +77,8 @@ func main() {
 		err = cmdKaggle(rest)
 	case "logs":
 		err = cmdLogs(rest)
+	case "dashboard":
+		err = cmdDashboard(rest)
 	case "version", "-v", "--version":
 		fmt.Println("h3ctl", version)
 	case "help", "-h", "--help":

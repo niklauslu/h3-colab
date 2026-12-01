@@ -7,6 +7,34 @@
 
 # Changelog
 
+## [0.2.0] - 2026-12-01
+
+### 新增：`h3ctl dashboard` 本地 Web 实时看板（Kaggle + Colab 双线一页看全）
+
+- **形态**：纯 stdlib 零第三方依赖，前端单 HTML `go:embed` 内嵌（按 `原型/h3-dashboard.html` 设计稿实现：
+  1440/390 双视口过审计的暗色 token 与组件原样搬运），无构建无 CDN 离线可用；端口 18080 起顺延探测
+  （避开 8188/8189 隧道、7860、8080 系），自动开浏览器；**只读**——不碰在途任务、不发写操作。
+- **架构**：外部 API 全在后台 goroutine，`/api/state` 只读内存快照（请求路径零外部调用防 429）；
+  前端 2s 轮询内存，Colab 进度真实百分比因此能动。Kaggle 轮询 60s 起 + 429 指数退避
+  （右栏显示「限流，N 秒后重试」），kernel 终态后降 5min。
+- **Kaggle 线**：阶段卡（状态 badge / slug / 已运行 / timeout 上限 / 参考图张数 / N/9 大数字 /
+  总进度条 / 均值外推 ETA）；分镜卡 done/running/queued/failed 四态（按 name 对账 batch_results）。
+  条内进度平台拿不到（RUNNING 期日志 API 空）——用已完成条目实测 elapsed_s 均值按帧数折算外推，
+  「开始生成」标（推算），不伪造条内进度。kernel CANCEL_ACKNOWLEDGED → badge「被截断 · 自动补做中」，
+  补做 kernel 推送后以新阶段卡追加（`~/.h3ctl/dashboard_runs.json` run 历史）。
+- **Colab 线**：会话卡（隧道 UP / phase badge / 权重 N 份·GB / 已开时长 / GPU 显存负载）+
+  生成队列（环形进度 / 名称 / 模式+分辨率+提示词前 40 字 / 百分比条）；多会话扫 `~/.h3ctl/*.tunnel.json`
+  （死 pidfile 用 `*.tunnel.log` 痕迹补全标「离线」）；CU 消耗按机型费率×开站时长估算（标注口径）。
+- **预览抽帧**：每条完成后自动拉回 mp4（Kaggle 走产物 Dataset 单文件下载 / Colab 走外壳 /files）→
+  ffmpeg 抽中段帧（55% 处，`-strict unofficial` 治 ffmpeg 8 mjpeg full-range 拒绝）→
+  缓存 `~/.h3ctl/dashboard_preview/`，**不用等全集跑完就能审片**；点开预览帧直接看缓存 mp4。
+- **事件流**：右栏随 Tab 切换（`.side-kaggle`/`.side-colab` hidden 互斥）；Kaggle 侧只记可靠事件
+  （推送 / kernel 状态 / 完成 / 失败 / 接棒），Colab 侧 /state diff 记 入队/开始生成/完成/失败；
+  新事件 300ms 入场动画 + `aria-live="polite"`，上限 50 条。
+- **gen 配合**：`kaggle gen` 推送成功后写 `~/.h3ctl/dashboard_state.json`（slug/jobs 元数据/
+  timeout/参考图数，剥掉 prompt）+ 追加 `dashboard_runs.json`。
+
+
 所有显著变更记录于此。格式参考 Keep a Changelog。
 ## 2026-11-30 Dataset 挂载"失败"真相破案: 路径少一层 datasets/ (CPU 探针实测)
 

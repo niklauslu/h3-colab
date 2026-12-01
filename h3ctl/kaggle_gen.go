@@ -405,6 +405,7 @@ func cmdKaggleGen(args []string) error {
 	full := user + "/" + slug
 	okf(kaggleMod, "已推送: https://www.kaggle.com/code/%s", full)
 	kaggleStateSave(kaggleState{Slug: full, Name: *name, PushedAt: time.Now().Format("2006-01-02 15:04:05"), Status: "QUEUED"})
+	dashSaveBoardState(*name, full, *jobsFile, *timeout, jobs) // 看板快照(state=当前 run, runs=历史; dashboard 启动读)
 
 	// ---- 轮询到终态 ----
 	t0 := time.Now()

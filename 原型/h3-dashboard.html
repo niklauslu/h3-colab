@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>H3 看板 · 出片进度</title>
+<style>
+:root {
+  --bg: #07080a;
+  --surface: #101111;
+  --surface-2: #1b1c1e;
+  --fg: #f0f0f0;
+  --fg-2: #cecece;
+  --muted: #a4a5a7;
+  --dim: #8a8b8d;
+  --border: rgba(255,255,255,.07);
+  --border-strong: rgba(255,255,255,.13);
+
+  --accent: #f5b544;
+  --accent-dim: rgba(245,181,68,.14);
+  --ok: #5fc992;
+  --ok-dim: rgba(95,201,146,.12);
+  --bad: #ff6b6b;
+  --bad-dim: rgba(255,107,107,.12);
+  --info: #55b3ff;
+  --info-dim: rgba(85,179,255,.12);
+
+  --font: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, "JetBrains Mono", Consolas, monospace;
+
+  --r-sm: 6px; --r: 10px; --r-lg: 14px;
+  --sp: 8px;
+  --t-body: 13px; --t-sm: 12px; --t-xs: 12px; --t-h: 15px; --t-num: 22px;
+  --ease: cubic-bezier(.2,0,0,1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--fg); font: var(--t-body)/1.5 var(--font);
+  letter-spacing: .01em; -webkit-font-smoothing: antialiased;
+  display: grid; grid-template-rows: auto 1fr; min-height: 100vh;
+}
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.mono { font-family: var(--mono); letter-spacing: 0; }
+.eyebrow { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .1em; color: var(--dim); font-weight: 590; }
+svg.i { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- 顶栏 ---------- */
+header {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 24px;
+  padding: 10px 24px; border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, #0b0c0e, var(--bg));
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-mark {
+  width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center;
+  background: var(--surface-2); color: var(--accent);
+  box-shadow: rgba(255,255,255,.06) 0 1px 0 inset, rgba(0,0,0,.4) 0 -1px 0 inset, 0 0 0 1px rgba(255,255,255,.05);
+}
+.brand-mark svg { width: 15px; height: 15px; }
+.brand h1 { font-size: var(--t-h); font-weight: 590; margin: 0; letter-spacing: .02em; }
+.brand .sub { color: var(--muted); font-size: var(--t-sm); margin-top: -2px; }
+
+.tabs { display: flex; gap: 2px; padding: 3px; background: var(--surface); border-radius: var(--r); box-shadow: 0 0 0 1px var(--border); }
+.tabs button {
+  display: flex; align-items: center; gap: 7px; padding: 6px 14px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--muted); font-weight: 550; font-size: var(--t-sm); letter-spacing: .02em;
+  transition: background 150ms var(--ease), color 150ms var(--ease);
+}
+.tabs button:hover { color: var(--fg); }
+.tabs button[aria-selected="true"] { background: var(--surface-2); color: var(--fg); box-shadow: rgba(255,255,255,.07) 0 1px 0 inset, 0 0 0 1px var(--border-strong); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
+.dot.live { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-dim); }
+.dot.run { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); animation: pulse 1.8s ease-in-out infinite; }
+@keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .45 } }
+
+.clock { display: flex; align-items: baseline; gap: 10px; color: var(--muted); font-size: var(--t-sm); }
+.clock strong { color: var(--fg); font-weight: 550; font-size: 14px; }
+.sync { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); font-size: var(--t-xs); }
+
+/* ---------- 主区 ---------- */
+main { display: grid; grid-template-columns: 1fr 300px; gap: 0; min-height: 0; }
+.stage { padding: 20px 24px 28px; overflow-y: auto; }
+
+/* 阶段条 */
+.hero {
+  display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 16px;
+  padding: 18px 22px 20px; border-radius: var(--r-lg); background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border), rgba(0,0,0,.35) 0 8px 24px -12px;
+  margin-bottom: 20px;
+}
+.hero .k { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 7px; border-radius: 999px;
+  font-size: var(--t-xs); font-weight: 590; letter-spacing: .06em; text-transform: uppercase;
+  background: var(--accent-dim); color: var(--accent);
+}
+.badge.ok { background: var(--ok-dim); color: var(--ok); }
+.badge.bad { background: var(--bad-dim); color: var(--bad); }
+.badge.info { background: var(--info-dim); color: var(--info); }
+.hero .slug { font-family: var(--mono); font-size: 14px; color: var(--fg); letter-spacing: 0; word-break: break-all; }
+.hero .slug a { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--dim); }
+.hero .slug a:hover { border-bottom-color: var(--fg); }
+.hero .meta { display: flex; gap: 18px; color: var(--muted); font-size: var(--t-sm); margin-top: 4px; flex-wrap: wrap; }
+.hero .meta b { color: var(--fg-2); font-weight: 550; }
+
+.count { text-align: right; }
+.count .big { font-size: 30px; font-weight: 590; line-height: 1.1; letter-spacing: -.02em; }
+.count .big small { font-size: 14px; color: var(--dim); font-weight: 500; margin-left: 2px; }
+.count .lbl { color: var(--muted); font-size: var(--t-sm); margin-top: 2px; }
+
+.track { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; display: flex; }
+.track > i { display: block; height: 100%; transition: width 400ms var(--ease); }
+.track .done { background: var(--ok); }
+.track .run { background: var(--accent); position: relative; }
+.track .run::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent);
+  animation: sweep 1.4s linear infinite;
+}
+@keyframes sweep { from { transform: translateX(-100%) } to { transform: translateX(100%) } }
+.track-hint { grid-column: 1 / -1; display: flex; justify-content: space-between; color: var(--muted); font-size: var(--t-sm); margin-top: -4px; }
+.track-hint .eta { color: var(--fg-2); }
+
+/* ---------- 分镜卡网格 ---------- */
+.sec-h { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; }
+.sec-h h2 { font-size: 12px; font-weight: 590; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.legend { display: flex; gap: 14px; color: var(--dim); font-size: var(--t-xs); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 14px; }
+.card {
+  position: relative; border-radius: var(--r); background: var(--surface); overflow: hidden;
+  box-shadow: 0 0 0 1px var(--border); transition: box-shadow 150ms var(--ease), transform 150ms var(--ease);
+}
+.card:hover { box-shadow: 0 0 0 1px var(--border-strong), rgba(0,0,0,.5) 0 10px 30px -14px; transform: translateY(-1px); }
+.thumb {
+  position: relative; aspect-ratio: 9 / 16; background: #0a0b0d;
+  display: grid; place-items: center; overflow: hidden;
+}
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb .ph { color: var(--dim); font-size: 22px; font-weight: 590; letter-spacing: -.01em; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.thumb .ph svg { width: 20px; height: 20px; stroke: var(--dim); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.thumb.skel::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.045) 50%, transparent 70%);
+  animation: skel 1.6s linear infinite;
+}
+@keyframes skel { from { transform: translateX(-100%) } to { transform: translateX(100%) } }
+
+.card .top { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+.chip {
+  font-size: var(--t-xs); font-weight: 590; letter-spacing: .04em; padding: 2px 7px; border-radius: 5px;
+  background: rgba(7,8,10,.78); color: var(--fg-2); backdrop-filter: blur(6px); font-family: var(--mono);
+}
+.chip.st-done { color: var(--ok); }
+.chip.st-run { color: var(--accent); }
+.chip.st-queued { color: var(--dim); }
+.chip.st-failed { color: var(--bad); }
+.chip.st-review { color: var(--accent); }
+
+.card .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.06); }
+.card .bar i { display: block; height: 100%; background: var(--accent); transition: width 600ms linear; }
+.card.done .bar i { background: var(--ok); width: 100%; }
+.card.failed .bar i { background: var(--bad); width: 100%; }
+
+.card .info { padding: 9px 10px 10px; display: grid; gap: 4px; line-height: 1.4; }
+.card .info .l1 { display: flex; justify-content: space-between; align-items: baseline; }
+.card .name { font-weight: 590; font-size: 13px; letter-spacing: .02em; }
+.card .t { color: var(--muted); font-size: var(--t-xs); }
+.card .l2 { display: flex; justify-content: space-between; color: var(--dim); font-size: var(--t-xs); }
+.card .l2 .warn { color: var(--bad); }
+.card .review { display: inline-flex; align-items: center; gap: 4px; }
+.card .review svg { width: 11px; height: 11px; }
+
+.eta-inline { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ring { width: 54px; height: 54px; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 4; }
+.ring .bgc { stroke: rgba(255,255,255,.08); }
+.ring .fgc { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 600ms linear; }
+.eta-inline .pct { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+.eta-inline .est { color: var(--dim); font-size: var(--t-xs); }
+
+/* ---------- 右栏: 事件流 ---------- */
+aside {
+  border-left: 1px solid var(--border); background: #0a0b0d; display: flex; flex-direction: column; min-height: 0;
+}
+aside .h { padding: 16px 18px 10px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+aside .h h2 { font-size: 12px; font-weight: 590; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.quota { padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.quota .row { display: flex; justify-content: space-between; font-size: var(--t-sm); margin-bottom: 6px; }
+.quota .row b { color: var(--fg-2); font-weight: 550; }
+.quota .row .num { color: var(--fg); }
+.quota .track { height: 6px; border-radius: 3px; margin-top: 6px; background: var(--surface-2); }
+.quota .track i { display: block; height: 100%; border-radius: 3px; min-width: 6px; }
+.quota .gpu i { background: var(--info); }
+.quota .refresh { color: var(--dim); font-size: var(--t-xs); margin-top: 8px; }
+
+.feed { flex: 1; overflow-y: auto; padding: 10px 18px 18px; }
+.side { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.side[hidden] { display: none; }
+.ev { display: grid; grid-template-columns: 44px 1fr; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.04); font-size: var(--t-sm); }
+.ev time { color: var(--dim); font-family: var(--mono); font-size: var(--t-xs); padding-top: 2px; }
+.ev .tx { color: var(--fg-2); line-height: 1.45; }
+.ev .tx b { color: var(--fg); font-weight: 590; }
+.ev.ok .tx b { color: var(--ok); }
+.ev.bad .tx b { color: var(--bad); }
+.ev.acc .tx b { color: var(--accent); }
+.ev .tx small { display: block; color: var(--dim); font-size: var(--t-xs); margin-top: 1px; line-height: 1.55; }
+.ev.new { animation: evin 300ms var(--ease); }
+@keyframes evin { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+
+/* Colab tab */
+.pane[hidden] { display: none; }
+.sess {
+  display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center;
+  padding: 14px 18px; border-radius: var(--r); background: var(--surface); box-shadow: 0 0 0 1px var(--border); margin-bottom: 16px;
+}
+.sess .id { display: flex; align-items: center; gap: 10px; font-weight: 590; }
+.sess .meta { display: flex; gap: 16px; color: var(--muted); font-size: var(--t-sm); margin-top: 3px; flex-wrap: wrap; }
+.sess .meta b { color: var(--fg-2); font-weight: 550; }
+.gpu { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px; background: var(--surface-2); font-family: var(--mono); font-size: var(--t-sm); color: var(--fg-2); box-shadow: rgba(255,255,255,.05) 0 1px 0 inset; }
+
+.jobs { display: grid; gap: 8px; }
+.job {
+  display: grid; grid-template-columns: 56px 1fr 230px; gap: 14px; align-items: center;
+  padding: 10px 14px; border-radius: var(--r); background: var(--surface); box-shadow: 0 0 0 1px var(--border);
+}
+.job .nm { font-weight: 590; }
+.job .nm small { display: block; color: var(--dim); font-size: var(--t-xs); font-weight: 450; margin-top: 1px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job .mid { display: flex; gap: 14px; color: var(--muted); font-size: var(--t-sm); }
+.job .mid b { color: var(--fg-2); font-weight: 550; }
+.job .prog { display: grid; gap: 5px; }
+.job .prog .l { display: flex; justify-content: space-between; gap: 12px; font-size: var(--t-xs); color: var(--muted); white-space: nowrap; }
+.job .prog .l .num { color: var(--fg-2); }
+.job .track { height: 5px; border-radius: 3px; }
+.job .track i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 600ms linear; }
+.job.done .track i { background: var(--ok); }
+.job.done .prog .l .num { color: var(--ok); }
+.job.queued .track i { width: 0; }
+.job.queued .prog .l .num { color: var(--dim); }
+.job.running { box-shadow: 0 0 0 1px rgba(245,181,68,.35); }
+
+.empty { padding: 48px 24px; text-align: center; color: var(--muted); }
+.empty h3 { margin: 0 0 6px; color: var(--fg); font-weight: 590; }
+.empty p { margin: 0 auto 16px; max-width: 44ch; font-size: var(--t-sm); line-height: 1.6; }
+.empty code { font-family: var(--mono); font-size: var(--t-sm); color: var(--accent); background: var(--accent-dim); padding: 2px 6px; border-radius: 4px; }
+.empty .btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: var(--r-sm); border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--fg); font-weight: 550; font-size: var(--t-sm); box-shadow: rgba(255,255,255,.06) 0 1px 0 inset; transition: opacity 150ms; }
+.empty .btn:hover { opacity: .7; }
+
+@media (max-width: 980px) {
+  body { display: block; height: auto; }
+  main { grid-template-columns: 1fr; }
+  .stage { overflow: visible; }
+  aside { border-left: 0; border-top: 1px solid var(--border); }
+  .feed { overflow: visible; }
+  .job { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  header { grid-template-columns: 1fr; gap: 10px; padding: 10px 16px; }
+  header > div:last-child { justify-content: space-between; width: 100%; }
+  .stage { padding: 16px 16px 24px; }
+  .hero { grid-template-columns: 1fr; padding: 16px; }
+  .count { text-align: left; }
+  .track-hint { flex-direction: column; gap: 2px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+  .card .info { padding: 7px 8px 8px; }
+  .card .l2 { flex-wrap: wrap; row-gap: 2px; }
+  .job { padding: 10px 12px; gap: 10px; }
+  aside .h, .quota, .feed { padding-left: 16px; padding-right: 16px; }
+  .ev { grid-template-columns: 38px 1fr; gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<header data-od-id="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H4z"/><path d="M4 9h16"/><path d="M8 20h8"/></svg>
+    </div>
+    <div>
+      <h1>H3 看板</h1>
+      <div class="sub">守夜人法则 · EP07《心跳频率，暴露了谁》</div>
+    </div>
+  </div>
+
+  <div style="display:flex;align-items:center;gap:22px">
+    <div class="tabs" role="tablist" aria-label="出片线路">
+      <button role="tab" aria-selected="true"><span class="dot run"></span>Kaggle</button>
+      <button role="tab" aria-selected="false"><span class="dot live"></span>Colab</button>
+    </div>
+    <div class="clock">
+      <span class="sync"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>2 秒前同步</span>
+      <strong class="num">12:31:05</strong>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="stage pane" id="pane-kaggle" role="tabpanel">
+
+    <div class="hero" data-od-id="hero">
+      <div>
+        <div class="k">
+          <span class="badge"><span class="dot run"></span>运行中</span>
+          <span class="slug"><a href="https://www.kaggle.com/code/lucong512/h3-h3-ep07-batch-1201-0951">h3-h3-ep07-batch-1201-0951</a></span>
+        </div>
+        <div class="meta">
+          <span>机型 <b>T4 × 2</b></span>
+          <span>已运行 <b class="num">1h 40m</b></span>
+          <span>timeout 上限 <b class="num">7100s</b></span>
+          <span>参考图 <b>6 张 · Dataset 挂载</b></span>
+        </div>
+      </div>
+      <div class="count">
+        <div class="big num">6<small>/ 9</small></div>
+        <div class="lbl">已完成 · 平均 <span class="num">9.8 min</span>/条</div>
+      </div>
+      <div class="track" role="progressbar" aria-valuenow="67" aria-valuemin="0" aria-valuemax="100" aria-label="总进度">
+        <i class="done" style="width:56%"></i><i class="run" style="width:11%"></i>
+      </div>
+      <div class="track-hint">
+        <span>09:51 推送 · 10:03 引擎就绪</span>
+        <span class="eta">预计 <b class="num">12:05</b> 全部完成（剩 3 条 ≈ 34 min）</span>
+      </div>
+    </div>
+
+    <div class="sec-h" data-od-id="grid-head">
+      <h2>分镜任务</h2>
+      <div class="legend">
+        <span><span class="dot live"></span>完成</span>
+        <span><span class="dot run"></span>进行中</span>
+        <span><span class="dot"></span>排队</span>
+      </div>
+    </div>
+
+    <div class="grid" data-od-id="shot-grid">
+
+      <article class="card done">
+        <div class="thumb"><img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 160'><rect width='90' height='160' fill='%2314161a'/><rect y='96' width='90' height='64' fill='%230c0d10'/><circle cx='45' cy='52' r='18' fill='%23e8c9b0'/><rect x='24' y='70' width='42' height='60' rx='6' fill='%232a2f3a'/></svg>" alt="E01 中段预览帧">
+          <div class="top"><span class="chip st-done">✓ 561s</span><span class="chip">5.2MB</span></div>
+        </div>
+        <div class="info">
+          <div class="l1"><span class="name">E01</span><span class="t num">10.2s · 243f</span></div>
+          <div class="l2"><span class="num">seed 2801</span><span>10:22</span></div>
+        </div>
+        <div class="bar"><i></i></div>
+      </article>
+
+      <article class="card done">
+        <div class="thumb"><img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 160'><rect width='90' height='160' fill='%23131417'/><rect x='10' y='10' width='70' height='140' fill='%231c1e24'/><path d='M45 60 L60 160 L30 160 Z' fill='%230a0b0d'/><circle cx='45' cy='48' r='14' fill='%23d9b89e'/><rect x='31' y='20' width='28' height='20' fill='%230a0b0d'/></svg>" alt="E02 中段预览帧">
+          <div class="top"><span class="chip st-done">✓ 598s</span><span class="chip">3.1MB</span></div>
+        </div>
+        <div class="info">
+          <div class="l1"><span class="name">E02</span><span class="t num">10.2s · 243f</span></div>
+          <div class="l2"><span class="num">seed 2802</span><span>10:32</span></div>
+        </div>
+        <div class="bar"><i></i></div>
+      </article>
+
+      <article class="card done">
+        <div class="thumb"><img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 160'><rect width='90' height='160' fill='%2316181c'/><rect x='0' y='30' width='90' height='6' fill='%232a2d33'/><rect x='0' y='70' width='90' height='6' fill='%232a2d33'/><rect x='0' y='110' width='90' height='6' fill='%232a2d33'/><circle cx='30' cy='60' r='13' fill='%23e8c9b0'/><circle cx='62' cy='64' r='13' fill='%23dcc0a8'/><rect x='50' y='78' width='26' height='50' fill='%231a2233'/></svg>" alt="E03 中段预览帧">
+          <div class="top"><span class="chip st-done">✓ 603s</span><span class="chip">4.3MB</span></div>
+        </div>
+        <div class="info">
+          <div class="l1"><span class="name">E03</span><span class="t num">10.2s · 243f</span></div>
+          <div class="l2"><span class="num">seed 2803</span><span>10:42</span></div>
+        </div>
+        <div class="bar"><i></i></div>
+      </article>
+
+      <article class="card done">
+        <div class="thumb"><img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 160'><rect width='90' height='160' fill='%23191a1f'/><circle cx='45' cy='70' r='24' fill='%23e8c9b0'/><circle cx='30' cy='76' r='22' fill='%23dcc0a8'/><rect x='10' y='96' width='34' height='64' fill='%231a2233'/><rect x='46' y='96' width='34' height='64' fill='%232a2f3a'/></svg>" alt="E04 中段预览帧">
+          <div class="top"><span class="chip st-done">✓ 712s</span><span class="chip">4.5MB</span></div>
+        </div>
+        <div class="info">
+          <div class="l1"><span class="name">E04</span><span class="t num">12.2s · 294f</span></div>
+          <div class="l2"><span class="num">seed 2804</span><span>10:54</span></div>
+        </div>
+        <div class="bar"><i></i></div>
+      </article>
+
+      <article class="card done">
+        <div class="thumb"><img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 160'><rect width='90' height='160' fill='%23121418'/><rect x='58' y='20' width='32' height='140' fill='%231f2026'/><circle cx='74' cy='50' r='10' fill='%23d9b89e'/><rect x='58' y='14' width='20' height='14' fill='%230a0b0d'/><circle cx='32' cy='70' r='13' fill='%23e8c9b0'/><rect x='16' y='86' width='30' height='74' fill='%232a2f3a'/><rect x='20' y='88' width='4' height='40' fill='%23c9a24a'/></svg>" alt="E05 中段预览帧">
+          <div class="top"><span class="chip st-done">✓ 580s</span><span class="chip st-review">待验收</span></div>
+        </div>
+        <div class="info">
+          <div class="l1"><span class="name">E05</span><span class="t num">10.2s · 243f</span></div>
+          <div class="l2"><span class="num">seed 2805</span><span>11:04</span></div>
+        </div>
+        <div class="bar"><i></i></div>
+      </article>
+
+      <article class="card done">
+        <div class="thumb"><img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 90 160'><rect width='90' height='160' fill='%231a1716'/><rect x='0' y='0' width='90' height='40' fill='%23231c1a'/><circle cx='34' cy='62' r='13' fill='%23e8c9b0'/><circle cx='60' cy='58' r='13' fill='%23dcc0a8'/><rect x='46' y='72' width='30' height='88' fill='%23201d24'/><rect x='14' y='76' width='30' height='84' fill='%232a2f3a'/></svg>" alt="E06 中段预览帧">
+          <div class="top"><span class="chip st-done">✓ 705s</span><span class="chip">6.4MB</span></div>
+        </div>
+        <div class="info">
+          <div class="l1"><span class="name">E06</span><span class="t num">12.2s · 294f</span></div>
+          <div class="l2"><span class="num">seed 2806</span><span>11:16</span></div>
+        </div>
+        <div class="bar"><i></i></div>
+      </article>
+
+      <article class="card running">
+        <div class="thumb skel">
+          <div class="eta-inline">
+            <svg class="ring" viewBox="0 0 54 54" aria-hidden="true"><circle class="bgc" cx="27" cy="27" r="23"/><circle class="fgc" cx="27" cy="27" r="23" stroke-dasharray="144.5" stroke-dashoffset="91"/></svg>
+            <span class="pct">37%</span>
+            <span class="est">估 142s / 380s</span>
+          </div>
+          <div class="top"><span class="chip st-run">进行中</span></div>
+        </div>
+        <div class="info">
+          <div class="l1"><span class="name">E07</span><span class="t num">10.2s · 243f</span></div>
+          <div class="l2"><span class="num">seed 2807</span><span>11:26 开始</span></div>
+        </div>
+        <div class="bar"><i style="width:37%"></i></div>
+      </article>
+
+      <article class="card queued">
+        <div class="thumb"><span class="ph"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>E08</span></div>
+        <div class="info">
+          <div class="l1"><span class="name">E08</span><span class="t num">10.2s · 243f</span></div>
+          <div class="l2"><span class="num">seed 2808</span><span class="chip st-queued">排队</span></div>
+        </div>
+        <div class="bar"><i></i></div>
+      </article>
+
+      <article class="card queued">
+        <div class="thumb"><span class="ph"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>E09</span></div>
+        <div class="info">
+          <div class="l1"><span class="name">E09</span><span class="t num">10.2s · 243f</span></div>
+          <div class="l2"><span class="num">seed 2809</span><span class="chip st-queued">排队</span></div>
+        </div>
+        <div class="bar"><i></i></div>
+      </article>
+
+    </div>
+  </section>
+
+  <section class="stage pane" id="pane-colab" role="tabpanel" hidden>
+    <div class="sess" data-od-id="session">
+      <div>
+        <div class="id"><span class="dot live"></span>会话 <span class="mono">h3pika</span> <span class="badge info">ready</span></div>
+        <div class="meta">
+          <span>隧道 <b class="num">UP :8188</b></span>
+          <span>档案 <b>h3ref</b></span>
+          <span>权重 <b>3 份 · 14.2 GB</b></span>
+          <span>已开 <b class="num">42 min</b></span>
+        </div>
+      </div>
+      <span class="gpu"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 18v3M12 18v3M17 18v3M7 3v3M12 3v3M17 3v3"/></svg>A100 · 68%</span>
+    </div>
+
+    <div class="sec-h"><h2>生成队列</h2><div class="legend"><span>3s 刷新 · 进度来自外壳实测</span></div></div>
+
+    <div class="jobs" data-od-id="job-list">
+      <div class="job running">
+        <svg class="ring" viewBox="0 0 54 54" aria-hidden="true" style="width:44px;height:44px"><circle class="bgc" cx="27" cy="27" r="23"/><circle class="fgc" cx="27" cy="27" r="23" stroke-dasharray="144.5" stroke-dashoffset="55"/></svg>
+        <div class="nm">E02 <small>ref2v · 暗红车厢 · 裴烬递出红金钥匙，女主迟疑接过…</small></div>
+        <div class="prog">
+          <div class="l"><span>运行中</span><span class="num">62% · 236s</span></div>
+          <div class="track"><i style="width:62%"></i></div>
+        </div>
+      </div>
+      <div class="job queued">
+        <svg class="ring" viewBox="0 0 54 54" aria-hidden="true" style="width:44px;height:44px"><circle class="bgc" cx="27" cy="27" r="23"/></svg>
+        <div class="nm">E03 <small>ref2v · 谢临抵额特写</small></div>
+        <div class="prog"><div class="l"><span>排队</span><span class="num">—</span></div><div class="track"><i></i></div></div>
+      </div>
+      <div class="job done">
+        <svg class="ring" viewBox="0 0 54 54" aria-hidden="true" style="width:44px;height:44px"><circle class="bgc" cx="27" cy="27" r="23"/><circle class="fgc" cx="27" cy="27" r="23" stroke-dasharray="144.5" stroke-dashoffset="0" style="stroke:#5fc992"/></svg>
+        <div class="nm">E01 <small>ref2v · 480×832 · 暗格内关门，隔过道对裴烬下令</small></div>
+        <div class="prog"><div class="l"><span>完成 · 243f</span><span class="num">365s · 4.8MB</span></div><div class="track"><i style="width:100%"></i></div></div>
+      </div>
+    </div>
+  </section>
+
+  <aside data-od-id="sidebar">
+    <div class="h"><h2>事件流</h2><span class="eyebrow" id="side-eyebrow">Kaggle</span></div>
+
+    <div class="side side-kaggle">
+      <div class="quota">
+        <div class="row"><span>GPU 配额（本周）</span><span><b class="num">42.98h</b> <span style="color:var(--dim)">/ 45h</span></span></div>
+        <div class="track gpu"><i style="width:4.5%"></i></div>
+        <div class="refresh">12-05 08:00 刷新 · 已用 2.02h</div>
+      </div>
+      <div class="feed" aria-live="polite">
+        <div class="ev acc new"><time>11:26</time><div class="tx"><b>E07</b> 开始生成<small>seed 2807 · 10s 档</small></div></div>
+        <div class="ev ok"><time>11:16</time><div class="tx"><b>E06 完成</b> · 705s<small>12.2s · 294f · 6.4MB → 已推 Dataset</small></div></div>
+        <div class="ev ok"><time>11:04</time><div class="tx"><b>E05 完成</b> · 580s<small>10.2s · 243f · 5.0MB → 已拉回并抽帧</small></div></div>
+        <div class="ev ok"><time>10:54</time><div class="tx"><b>E04 完成</b> · 712s<small>12.2s · 294f · 4.5MB</small></div></div>
+        <div class="ev"><time>10:03</time><div class="tx">引擎就绪<small>权重加载 720s · T4×2 张量并行</small></div></div>
+        <div class="ev"><time>09:52</time><div class="tx">kernel <b>RUNNING</b><small>排队 38s 后分配到 GPU</small></div></div>
+        <div class="ev"><time>09:51</time><div class="tx">已推送 <b>9 条</b>任务<small>参考图 Dataset 6 张 · timeout 7100s</small></div></div>
+      </div>
+    </div>
+
+    <div class="side side-colab" hidden>
+      <div class="quota">
+        <div class="row"><span>计算单元（估算）</span><span><b class="num">2.4</b> <span style="color:var(--dim)">CU 已用</span></span></div>
+        <div class="track"><i style="width:18%;background:var(--ok)"></i></div>
+        <div class="refresh">冷启动 1.2 + 3 条 × 0.2 + 空闲 0.6</div>
+      </div>
+      <div class="feed" aria-live="polite">
+        <div class="ev acc new"><time>11:27</time><div class="tx"><b>E02</b> 开始去噪<small>62% · 已 236s · 预计 380s</small></div></div>
+        <div class="ev"><time>11:26</time><div class="tx"><b>E03</b> 入队<small>ref2v · 谢临抵额特写</small></div></div>
+        <div class="ev ok"><time>11:21</time><div class="tx"><b>E01 完成</b> · 365s<small>480×832 · 243f · 4.8MB → 已拉回</small></div></div>
+        <div class="ev"><time>11:15</time><div class="tx"><b>E01</b> 入队<small>ref2v · 3 张参考图已上传</small></div></div>
+        <div class="ev"><time>10:49</time><div class="tx">会话 <b>就绪</b><small>h3pika · A100 · 档案 h3ref · 加载 14.2 GB</small></div></div>
+        <div class="ev"><time>10:45</time><div class="tx">VM <b>已连接</b><small>隧道 UP :8188 · 冷启动 4m10s</small></div></div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<script>
+// Tab 切换(设计稿演示用; 实现时接 /api/state)
+const tabs = document.querySelectorAll('[role=tab]');
+tabs.forEach((t, i) => t.addEventListener('click', () => {
+  tabs.forEach(x => x.setAttribute('aria-selected', 'false'));
+  t.setAttribute('aria-selected', 'true');
+  document.getElementById('pane-kaggle').hidden = i !== 0;
+  document.getElementById('pane-colab').hidden = i !== 1;
+  document.getElementById('side-eyebrow').textContent = i ? 'Colab' : 'Kaggle';
+  document.querySelector('.side-kaggle').hidden = i !== 0;
+  document.querySelector('.side-colab').hidden = i !== 1;
+}));
+</script>
+</body>
+</html>

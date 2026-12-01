@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>H3 看板 · 出片进度</title>
+<style>
+/* ===== 设计 token 与组件样式: 原型/h3-dashboard.html 原样搬运(勿自行调色) ===== */
+:root {
+  --bg: #07080a;
+  --surface: #101111;
+  --surface-2: #1b1c1e;
+  --fg: #f0f0f0;
+  --fg-2: #cecece;
+  --muted: #a4a5a7;
+  --dim: #8a8b8d;
+  --border: rgba(255,255,255,.07);
+  --border-strong: rgba(255,255,255,.13);
+
+  --accent: #f5b544;
+  --accent-dim: rgba(245,181,68,.14);
+  --ok: #5fc992;
+  --ok-dim: rgba(95,201,146,.12);
+  --bad: #ff6b6b;
+  --bad-dim: rgba(255,107,107,.12);
+  --info: #55b3ff;
+  --info-dim: rgba(85,179,255,.12);
+
+  --font: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, "JetBrains Mono", Consolas, monospace;
+
+  --r-sm: 6px; --r: 10px; --r-lg: 14px;
+  --sp: 8px;
+  --t-body: 13px; --t-sm: 12px; --t-xs: 12px; --t-h: 15px; --t-num: 22px;
+  --ease: cubic-bezier(.2,0,0,1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--fg); font: var(--t-body)/1.5 var(--font);
+  letter-spacing: .01em; -webkit-font-smoothing: antialiased;
+  display: grid; grid-template-rows: auto 1fr; min-height: 100vh;
+}
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.mono { font-family: var(--mono); letter-spacing: 0; }
+.eyebrow { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .1em; color: var(--dim); font-weight: 590; }
+svg.i { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- 顶栏 ---------- */
+header {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 24px;
+  padding: 10px 24px; border-bottom: 1px solid var(--border);
+  background: linear-gradient(180deg, #0b0c0e, var(--bg));
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-mark {
+  width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center;
+  background: var(--surface-2); color: var(--accent);
+  box-shadow: rgba(255,255,255,.06) 0 1px 0 inset, rgba(0,0,0,.4) 0 -1px 0 inset, 0 0 0 1px rgba(255,255,255,.05);
+}
+.brand-mark svg { width: 15px; height: 15px; }
+.brand h1 { font-size: var(--t-h); font-weight: 590; margin: 0; letter-spacing: .02em; }
+.brand .sub { color: var(--muted); font-size: var(--t-sm); margin-top: -2px; }
+
+.tabs { display: flex; gap: 2px; padding: 3px; background: var(--surface); border-radius: var(--r); box-shadow: 0 0 0 1px var(--border); }
+.tabs button {
+  display: flex; align-items: center; gap: 7px; padding: 6px 14px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--muted); font-weight: 550; font-size: var(--t-sm); letter-spacing: .02em;
+  transition: background 150ms var(--ease), color 150ms var(--ease);
+}
+.tabs button:hover { color: var(--fg); }
+.tabs button[aria-selected="true"] { background: var(--surface-2); color: var(--fg); box-shadow: rgba(255,255,255,.07) 0 1px 0 inset, 0 0 0 1px var(--border-strong); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
+.dot.live { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-dim); }
+.dot.run { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); animation: pulse 1.8s ease-in-out infinite; }
+@keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .45 } }
+
+.clock { display: flex; align-items: baseline; gap: 10px; color: var(--muted); font-size: var(--t-sm); }
+.clock strong { color: var(--fg); font-weight: 550; font-size: 14px; }
+.sync { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); font-size: var(--t-xs); }
+
+/* ---------- 主区 ---------- */
+main { display: grid; grid-template-columns: 1fr 300px; gap: 0; min-height: 0; }
+.stage { padding: 20px 24px 28px; overflow-y: auto; }
+
+/* 阶段卡 */
+.hero {
+  display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 16px;
+  padding: 18px 22px 20px; border-radius: var(--r-lg); background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border), rgba(0,0,0,.35) 0 8px 24px -12px;
+  margin-bottom: 20px;
+}
+.hero.frozen { opacity: .72; margin-bottom: 12px; padding: 14px 22px 16px; }
+.hero .k { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 7px; border-radius: 999px;
+  font-size: var(--t-xs); font-weight: 590; letter-spacing: .06em; text-transform: uppercase;
+  background: var(--accent-dim); color: var(--accent);
+}
+.badge.ok { background: var(--ok-dim); color: var(--ok); }
+.badge.bad { background: var(--bad-dim); color: var(--bad); }
+.badge.info { background: var(--info-dim); color: var(--info); }
+.hero .slug { font-family: var(--mono); font-size: 14px; color: var(--fg); letter-spacing: 0; word-break: break-all; }
+.hero .slug a { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--dim); }
+.hero .slug a:hover { border-bottom-color: var(--fg); }
+.hero .meta { display: flex; gap: 18px; color: var(--muted); font-size: var(--t-sm); margin-top: 4px; flex-wrap: wrap; }
+.hero .meta b { color: var(--fg-2); font-weight: 550; }
+
+.count { text-align: right; }
+.count .big { font-size: 30px; font-weight: 590; line-height: 1.1; letter-spacing: -.02em; }
+.count .big small { font-size: 14px; color: var(--dim); font-weight: 500; margin-left: 2px; }
+.count .lbl { color: var(--muted); font-size: var(--t-sm); margin-top: 2px; }
+
+.track { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; display: flex; }
+.track > i { display: block; height: 100%; transition: width 400ms var(--ease); }
+.track .done { background: var(--ok); }
+.track .run { background: var(--accent); position: relative; }
+.track .run::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent);
+  animation: sweep 1.4s linear infinite;
+}
+@keyframes sweep { from { transform: translateX(-100%) } to { transform: translateX(100%) } }
+.track-hint { grid-column: 1 / -1; display: flex; justify-content: space-between; color: var(--muted); font-size: var(--t-sm); margin-top: -4px; }
+.track-hint .eta { color: var(--fg-2); }
+
+/* ---------- 分镜卡网格 ---------- */
+.sec-h { display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px; }
+.sec-h h2 { font-size: 12px; font-weight: 590; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.legend { display: flex; gap: 14px; color: var(--dim); font-size: var(--t-xs); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 14px; }
+.card {
+  position: relative; border-radius: var(--r); background: var(--surface); overflow: hidden;
+  box-shadow: 0 0 0 1px var(--border); transition: box-shadow 150ms var(--ease), transform 150ms var(--ease);
+}
+.card:hover { box-shadow: 0 0 0 1px var(--border-strong), rgba(0,0,0,.5) 0 10px 30px -14px; transform: translateY(-1px); }
+.thumb {
+  position: relative; aspect-ratio: 9 / 16; background: #0a0b0d;
+  display: grid; place-items: center; overflow: hidden;
+}
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb .ph { color: var(--dim); font-size: 22px; font-weight: 590; letter-spacing: -.01em; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.thumb .ph svg { width: 20px; height: 20px; stroke: var(--dim); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.thumb.skel::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.045) 50%, transparent 70%);
+  animation: skel 1.6s linear infinite;
+}
+@keyframes skel { from { transform: translateX(-100%) } to { transform: translateX(100%) } }
+
+.card .top { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+.chip {
+  font-size: var(--t-xs); font-weight: 590; letter-spacing: .04em; padding: 2px 7px; border-radius: 5px;
+  background: rgba(7,8,10,.78); color: var(--fg-2); backdrop-filter: blur(6px); font-family: var(--mono);
+}
+.chip.st-done { color: var(--ok); }
+.chip.st-run { color: var(--accent); }
+.chip.st-queued { color: var(--dim); }
+.chip.st-failed { color: var(--bad); }
+.chip.st-review { color: var(--accent); }
+
+.card .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.06); }
+.card .bar i { display: block; height: 100%; background: var(--accent); transition: width 600ms linear; }
+.card.done .bar i { background: var(--ok); width: 100%; }
+.card.failed .bar i { background: var(--bad); width: 100%; }
+
+.card .info { padding: 9px 10px 10px; display: grid; gap: 4px; line-height: 1.4; }
+.card .info .l1 { display: flex; justify-content: space-between; align-items: baseline; }
+.card .name { font-weight: 590; font-size: 13px; letter-spacing: .02em; }
+.card .t { color: var(--muted); font-size: var(--t-xs); }
+.card .l2 { display: flex; justify-content: space-between; color: var(--dim); font-size: var(--t-xs); }
+.card .l2 .warn { color: var(--bad); }
+.card .review { display: inline-flex; align-items: center; gap: 4px; }
+.card .review svg { width: 11px; height: 11px; }
+
+.eta-inline { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ring { width: 54px; height: 54px; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 4; }
+.ring .bgc { stroke: rgba(255,255,255,.08); }
+.ring .fgc { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 600ms linear; }
+.eta-inline .pct { font-family: var(--mono); font-size: 12px; color: var(--accent); }
+.eta-inline .est { color: var(--dim); font-size: var(--t-xs); }
+
+/* ---------- 右栏: 事件流 ---------- */
+aside {
+  border-left: 1px solid var(--border); background: #0a0b0d; display: flex; flex-direction: column; min-height: 0;
+}
+aside .h { padding: 16px 18px 10px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+aside .h h2 { font-size: 12px; font-weight: 590; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.quota { padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.quota .row { display: flex; justify-content: space-between; font-size: var(--t-sm); margin-bottom: 6px; }
+.quota .row b { color: var(--fg-2); font-weight: 550; }
+.quota .row .num { color: var(--fg); }
+.quota .track { height: 6px; border-radius: 3px; margin-top: 6px; background: var(--surface-2); }
+.quota .track i { display: block; height: 100%; border-radius: 3px; min-width: 6px; }
+.quota .gpu i { background: var(--info); }
+.quota .refresh { color: var(--dim); font-size: var(--t-xs); margin-top: 8px; }
+
+.feed { flex: 1; overflow-y: auto; padding: 10px 18px 18px; }
+.side { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.side[hidden] { display: none; }
+.ev { display: grid; grid-template-columns: 44px 1fr; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.04); font-size: var(--t-sm); }
+.ev time { color: var(--dim); font-family: var(--mono); font-size: var(--t-xs); padding-top: 2px; }
+.ev .tx { color: var(--fg-2); line-height: 1.45; }
+.ev .tx b { color: var(--fg); font-weight: 590; }
+.ev.ok .tx b { color: var(--ok); }
+.ev.bad .tx b { color: var(--bad); }
+.ev.acc .tx b { color: var(--accent); }
+.ev .tx small { display: block; color: var(--dim); font-size: var(--t-xs); margin-top: 1px; line-height: 1.55; }
+.ev.new { animation: evin 300ms var(--ease); }
+@keyframes evin { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+
+/* Colab tab */
+.pane[hidden] { display: none; }
+.sess {
+  display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center;
+  padding: 14px 18px; border-radius: var(--r); background: var(--surface); box-shadow: 0 0 0 1px var(--border); margin-bottom: 16px;
+}
+.sess .id { display: flex; align-items: center; gap: 10px; font-weight: 590; }
+.sess .meta { display: flex; gap: 16px; color: var(--muted); font-size: var(--t-sm); margin-top: 3px; flex-wrap: wrap; }
+.sess .meta b { color: var(--fg-2); font-weight: 550; }
+.gpu { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 7px; background: var(--surface-2); font-family: var(--mono); font-size: var(--t-sm); color: var(--fg-2); box-shadow: rgba(255,255,255,.05) 0 1px 0 inset; }
+
+.jobs { display: grid; gap: 8px; }
+.job {
+  display: grid; grid-template-columns: 56px 1fr 230px; gap: 14px; align-items: center;
+  padding: 10px 14px; border-radius: var(--r); background: var(--surface); box-shadow: 0 0 0 1px var(--border);
+}
+.job .nm { font-weight: 590; }
+.job .nm small { display: block; color: var(--dim); font-size: var(--t-xs); font-weight: 450; margin-top: 1px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job .mid { display: flex; gap: 14px; color: var(--muted); font-size: var(--t-sm); }
+.job .mid b { color: var(--fg-2); font-weight: 550; }
+.job .prog { display: grid; gap: 5px; }
+.job .prog .l { display: flex; justify-content: space-between; gap: 12px; font-size: var(--t-xs); color: var(--muted); white-space: nowrap; }
+.job .prog .l .num { color: var(--fg-2); }
+.job .track { height: 5px; border-radius: 3px; }
+.job .track i { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 600ms linear; }
+.job.done .track i { background: var(--ok); }
+.job.done .prog .l .num { color: var(--ok); }
+.job.queued .track i { width: 0; }
+.job.queued .prog .l .num { color: var(--dim); }
+.job.running { box-shadow: 0 0 0 1px rgba(245,181,68,.35); }
+
+.empty { padding: 48px 24px; text-align: center; color: var(--muted); }
+.empty h3 { margin: 0 0 6px; color: var(--fg); font-weight: 590; }
+.empty p { margin: 0 auto 16px; max-width: 44ch; font-size: var(--t-sm); line-height: 1.6; }
+.empty code { font-family: var(--mono); font-size: var(--t-sm); color: var(--accent); background: var(--accent-dim); padding: 2px 6px; border-radius: 4px; }
+.empty .btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: var(--r-sm); border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--fg); font-weight: 550; font-size: var(--t-sm); box-shadow: rgba(255,255,255,.06) 0 1px 0 inset; transition: opacity 150ms; }
+.empty .btn:hover { opacity: .7; }
+
+@media (max-width: 980px) {
+  body { display: block; height: auto; }
+  main { grid-template-columns: 1fr; }
+  .stage { overflow: visible; }
+  aside { border-left: 0; border-top: 1px solid var(--border); }
+  .feed { overflow: visible; }
+  .job { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  header { grid-template-columns: 1fr; gap: 10px; padding: 10px 16px; }
+  header > div:last-child { justify-content: space-between; width: 100%; }
+  .stage { padding: 16px 16px 24px; }
+  .hero { grid-template-columns: 1fr; padding: 16px; }
+  .count { text-align: left; }
+  .track-hint { flex-direction: column; gap: 2px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+  .card .info { padding: 7px 8px 8px; }
+  .card .l2 { flex-wrap: wrap; row-gap: 2px; }
+  .job { padding: 10px 12px; gap: 10px; }
+  aside .h, .quota, .feed { padding-left: 16px; padding-right: 16px; }
+  .ev { grid-template-columns: 38px 1fr; gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* ===== 实现补充(功能态, 不改设计 token): 预览锚点/失败行/限流提示 ===== */
+a.thumb { color: inherit; text-decoration: none; }
+.job.failed .prog .l span:first-child { color: var(--bad); }
+.job.cancelled .prog .l span:first-child { color: var(--dim); }
+.quota .refresh.alert { color: var(--bad); }
+</style>
+</head>
+<body>
+
+<header data-od-id="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H4z"/><path d="M4 9h16"/><path d="M8 20h8"/></svg>
+    </div>
+    <div>
+      <h1>H3 看板</h1>
+      <div class="sub" id="brand-sub">出片进度</div>
+    </div>
+  </div>
+
+  <div style="display:flex;align-items:center;gap:22px">
+    <div class="tabs" role="tablist" aria-label="出片线路">
+      <button role="tab" id="tab-k" aria-selected="true"><span class="dot" id="dot-k"></span>Kaggle</button>
+      <button role="tab" id="tab-c" aria-selected="false"><span class="dot" id="dot-c"></span>Colab</button>
+    </div>
+    <div class="clock">
+      <span class="sync"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg><span id="sync-t">同步中…</span></span>
+      <strong class="num" id="clock">--:--:--</strong>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- ================= Kaggle pane ================= -->
+  <section class="stage pane" id="pane-kaggle" role="tabpanel">
+    <div id="heroes"></div>
+
+    <div id="k-sec" hidden>
+      <div class="sec-h" data-od-id="grid-head">
+        <h2>分镜任务</h2>
+        <div class="legend">
+          <span><span class="dot live"></span>完成</span>
+          <span><span class="dot run"></span>进行中</span>
+          <span><span class="dot"></span>排队</span>
+        </div>
+      </div>
+      <div class="grid" id="k-grid" data-od-id="shot-grid"></div>
+    </div>
+
+    <div class="empty" id="k-empty" hidden>
+      <h3>尚无批量任务</h3>
+      <p>跑一次 <code>h3ctl kaggle gen --jobs …</code> 推送后，这里会出现阶段卡、分镜卡与事件流。</p>
+      <code>h3ctl kaggle gen --jobs tasks.json --name ep08 --resolution 480p</code>
+    </div>
+  </section>
+
+  <!-- ================= Colab pane ================= -->
+  <section class="stage pane" id="pane-colab" role="tabpanel" hidden>
+    <div id="c-sess"></div>
+
+    <div id="c-sec" hidden>
+      <div class="sec-h"><h2>生成队列</h2><div class="legend"><span>2s 刷新 · 进度来自外壳实测</span></div></div>
+      <div class="jobs" id="c-jobs" data-od-id="job-list"></div>
+    </div>
+
+    <div class="empty" id="c-empty" hidden>
+      <h3>会话离线</h3>
+      <p>隧道未开。运行 <code>h3ctl up &lt;档案&gt; &lt;会话&gt;</code> 后，会话卡与生成队列会自动出现。</p>
+      <code>h3ctl up h3turbo h3</code>
+    </div>
+  </section>
+
+  <!-- ================= 右栏(随 Tab 切换) ================= -->
+  <aside data-od-id="sidebar">
+    <div class="h"><h2>事件流</h2><span class="eyebrow" id="side-eyebrow">Kaggle</span></div>
+
+    <div class="side side-kaggle" id="side-k">
+      <div class="quota" id="k-quota" hidden></div>
+      <div class="feed" id="feed-k" aria-live="polite"></div>
+    </div>
+
+    <div class="side side-colab" id="side-c" hidden>
+      <div class="quota" id="c-quota" hidden></div>
+      <div class="feed" id="feed-c" aria-live="polite"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+'use strict';
+/* ================= Tab 切换(右栏一起换, 不只换标题) ================= */
+const tabs = [document.getElementById('tab-k'), document.getElementById('tab-c')];
+tabs.forEach((t, i) => t.addEventListener('click', () => setTab(i)));
+function setTab(i) {
+  tabs.forEach(x => x.setAttribute('aria-selected', 'false'));
+  tabs[i].setAttribute('aria-selected', 'true');
+  document.getElementById('pane-kaggle').hidden = i !== 0;
+  document.getElementById('pane-colab').hidden = i !== 1;
+  document.getElementById('side-eyebrow').textContent = i ? 'Colab' : 'Kaggle';
+  document.getElementById('side-k').hidden = i !== 0;
+  document.getElementById('side-c').hidden = i !== 1;
+}
+
+/* ================= 工具 ================= */
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function hum(s) { s = Math.max(0, Math.round(s || 0)); if (s < 60) return s + 's'; if (s < 3600) return Math.floor(s / 60) + 'm' + String(s % 60).padStart(2, '0') + 's'; return Math.floor(s / 3600) + 'h' + Math.floor((s % 3600) / 60) + 'm'; }
+function humMin(s) { return s > 0 ? (s / 60).toFixed(1) + ' min' : '—'; }
+function mb(b) { return b > 0 ? (b / 1048576).toFixed(1) + 'MB' : ''; }
+function hhmm(sec) { const d = new Date(Date.now() + (sec || 0) * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+const CLOCK_SVG = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+const X_SVG = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg>';
+const RING_C = 144.5; // 2π×23
+
+// 行级 keyed 渲染: 签名不变的行原地保留, 防 <img> 预览闪烁
+function keyedRender(container, items) {
+  const have = {};
+  for (const c of container.children) if (c.dataset && c.dataset.k) have[c.dataset.k] = c;
+  const frag = document.createDocumentFragment();
+  for (const it of items) {
+    let node = have[it.key];
+    if (node && node.dataset.sig === it.sig) { frag.appendChild(node); continue; }
+    const d = document.createElement('div');
+    d.className = it.cls; d.dataset.k = it.key; d.dataset.sig = it.sig;
+    d.innerHTML = it.html;
+    frag.appendChild(d);
+  }
+  container.innerHTML = '';
+  container.appendChild(frag);
+}
+
+/* 预览帧: jpg 缩略, 点开同名 mp4; 404 → 骨架占位, 每 15s 静默重试 */
+function pvImg(rel, name) {
+  if (!rel) return '';
+  return `<img src="/preview/${encodeURI(rel)}" alt="${esc(name)} 中段预览帧" data-pv="1" onerror="pvFail(this)" onload="pvOk(this)">`;
+}
+window.pvFail = img => {
+  img.style.display = 'none';
+  img.dataset.err = '1'; img.dataset.try = String(Date.now());
+  const th = img.closest('.thumb');
+  if (th && !th.querySelector('.ph')) {
+    const ph = document.createElement('span');
+    ph.className = 'ph';
+    ph.innerHTML = CLOCK_SVG + esc(img.alt.replace(' 中段预览帧', ''));
+    th.insertBefore(ph, th.firstChild);
+  }
+  if (th) th.classList.add('skel');
+};
+window.pvOk = img => {
+  img.style.display = ''; delete img.dataset.err;
+  const th = img.closest('.thumb');
+  const ph = th && th.querySelector('.ph'); if (ph) ph.remove();
+  if (th) th.classList.remove('skel');
+};
+function retryPv() {
+  const now = Date.now();
+  document.querySelectorAll('img[data-pv][data-err]').forEach(img => {
+    const t = +img.dataset.try || 0;
+    if (now - t > 15000) { img.dataset.try = String(now); img.src = img.src.split('?')[0] + '?r=' + now; }
+  });
+}
+
+/* ================= 状态 badge 映射 ================= */
+function runBadge(r) {
+  const st = r.status || '';
+  if (r.frozen) {
+    if (r.trunc) return '<span class="badge bad">被截断 · 已接棒</span>';
+    if (st === 'COMPLETE') return '<span class="badge ok">完成</span>';
+    if (st === '—' || !st) return '<span class="badge">历史</span>';
+    return `<span class="badge">${esc(st)}</span>`;
+  }
+  if (st === 'RUNNING') return '<span class="badge"><span class="dot run"></span>运行中</span>';
+  if (st === 'QUEUED') return '<span class="badge info">排队</span>';
+  if (st === 'COMPLETE') return '<span class="badge ok">完成</span>';
+  if (st === 'ERROR') return '<span class="badge bad">失败</span>';
+  if (st.startsWith('CANCEL')) return '<span class="badge bad">被截断 · 自动补做中</span>';
+  return '<span class="badge">等待…</span>';
+}
+function stCls(j) { return { done: 'done', running: 'running', queued: 'queued', failed: 'failed' }[j.state] || 'queued'; }
+
+/* ================= Kaggle 渲染 ================= */
+let kagEmptySig = '';
+function renderKaggle(k) {
+  const runs = (k && k.runs) || [];
+  const live = runs.filter(r => r.slug);
+  const hasAny = live.length > 0 && live[live.length - 1].slug;
+  $('k-empty').hidden = !!hasAny;
+  $('k-sec').hidden = !hasAny;
+
+  // 阶段卡: 老冻结在前, active 收尾(设计稿 hero)
+  const items = live.map(r => {
+    const done = r.done || 0, failed = r.failed || 0, total = r.total || 0;
+    const runJob = (r.jobs || []).find(j => j.state === 'running');
+    const doneW = total ? (done / total * 100) : 0;
+    const runW = total && runJob ? Math.min(100, runJob.pct) / total * 100 : 0;
+    const pushed = (r.pushed_at || '').slice(11, 16);
+    let hintL = pushed ? `${pushed} 推送` : '';
+    if (r.started_at) hintL += ` · ${r.started_at} RUNNING`;
+    let hintR;
+    if (r.status === 'RUNNING' && total - done - failed > 0 && r.avg_s > 0) {
+      hintR = `预计 <b class="num">${hhmm(r.eta_sec)}</b> 全部完成（剩 ${total - done - failed} 条 ≈ ${hum(r.eta_sec)}）`;
+    } else if (r.status === 'RUNNING') {
+      hintR = '外推中…（首条完成后可得条均）';
+    } else if (r.frozen && r.summary) {
+      hintR = esc(r.summary);
+    } else {
+      hintR = '';
+    }
+    const slugHtml = r.frozen
+      ? `<span class="slug">${esc(r.slug)}</span>`
+      : `<span class="slug"><a href="https://www.kaggle.com/code/${esc(r.slug)}" target="_blank" rel="noreferrer">${esc(r.slug)}</a></span>`;
+    const html = `
+      <div>
+        <div class="k">${runBadge(r)}${slugHtml}</div>
+        <div class="meta">
+          <span>机型 <b>T4 × 2</b></span>
+          <span>已运行 <b class="num">${hum(r.elapsed_sec)}</b></span>
+          ${r.timeout ? `<span>timeout 上限 <b class="num">${r.timeout}s</b></span>` : ''}
+          <span>参考图 <b>${r.refs || 0} 张 · Dataset 挂载</b></span>
+        </div>
+      </div>
+      <div class="count">
+        <div class="big num">${done + failed}<small>/ ${total}</small></div>
+        <div class="lbl">已完成 · 平均 <span class="num">${humMin(r.avg_s)}</span>/条</div>
+      </div>
+      <div class="track" role="progressbar" aria-valuenow="${Math.round(doneW + runW)}" aria-valuemin="0" aria-valuemax="100" aria-label="总进度">
+        <i class="done" style="width:${doneW}%"></i><i class="run" style="width:${runW}%"></i>
+      </div>
+      <div class="track-hint"><span>${hintL}</span><span class="eta">${hintR}</span></div>`;
+    return { key: r.slug, sig: JSON.stringify([r.status, done, failed, total, r.avg_s, r.eta_sec, r.elapsed_sec, r.frozen, r.trunc, r.summary, runJob ? runJob.pct : 0]), cls: 'hero' + (r.frozen ? ' frozen' : ''), html };
+  });
+  keyedRender($('heroes'), items);
+
+  // 分镜卡网格(只渲染 active run 的 jobs)
+  const active = live.length ? live[live.length - 1] : null;
+  const jobs = active && !active.frozen ? (active.jobs || []) : [];
+  keyedRender($('k-grid'), jobs.map(kagCard));
+  updateDots();
+}
+function kagCard(j) {
+  const dur = `${j.duration || '?'}s · ${j.frames || '?'}f`;
+  const meta = JSON.stringify([j.state, j.preview, j.mp4, j.size_b, j.done_at, j.start_at, j.pct, j.est_s, j.elapsed_s, j.err_text]);
+  let html = '';
+  if (j.state === 'done') {
+    const link = j.mp4 ? `<a class="thumb" href="/preview?f=${encodeURIComponent(j.mp4)}" target="_blank" rel="noreferrer" title="点开审片">${pvImg(j.preview, j.name)}
+        <span class="top"><span class="chip st-done">✓ ${Math.round(j.elapsed_s)}s</span>${j.size_b ? `<span class="chip">${mb(j.size_b)}</span>` : ''}</span></a>`
+      : `<div class="thumb">${pvImg(j.preview, j.name)}<span class="top"><span class="chip st-done">✓ ${Math.round(j.elapsed_s)}s</span></span></div>`;
+    html = `${link}
+      <div class="info">
+        <div class="l1"><span class="name">${esc(j.name)}</span><span class="t num">${esc(dur)}</span></div>
+        <div class="l2"><span class="num">seed ${j.seed || '—'}</span><span>${esc(j.done_at || '')}</span></div>
+      </div>
+      <div class="bar"><i></i></div>`;
+  } else if (j.state === 'running') {
+    const off = RING_C * (1 - Math.min(100, j.pct) / 100);
+    html = `<div class="thumb skel">
+        <div class="eta-inline">
+          <svg class="ring" viewBox="0 0 54 54" aria-hidden="true"><circle class="bgc" cx="27" cy="27" r="23"/><circle class="fgc" cx="27" cy="27" r="23" stroke-dasharray="${RING_C}" stroke-dashoffset="${off.toFixed(1)}"/></svg>
+          <span class="pct">${Math.round(j.pct)}%</span>
+          <span class="est">估 ${Math.round(j.elapsed_s)}s / ${Math.round(j.est_s)}s</span>
+        </div>
+        <span class="top"><span class="chip st-run">进行中</span></span>
+      </div>
+      <div class="info">
+        <div class="l1"><span class="name">${esc(j.name)}</span><span class="t num">${esc(dur)}</span></div>
+        <div class="l2"><span class="num">seed ${j.seed || '—'}</span><span>${esc(j.start_at || '')} 开始</span></div>
+      </div>
+      <div class="bar"><i style="width:${Math.min(100, j.pct)}%"></i></div>`;
+  } else if (j.state === 'failed') {
+    html = `<div class="thumb"><span class="ph">${X_SVG}${esc(j.name)}</span>
+        <span class="top"><span class="chip st-failed">失败</span>${j.err_text ? `<span class="chip" title="${esc(j.err_text)}">${esc(j.err_text.slice(0, 12))}</span>` : ''}</span></div>
+      <div class="info">
+        <div class="l1"><span class="name">${esc(j.name)}</span><span class="t num">${esc(dur)}</span></div>
+        <div class="l2"><span class="num">seed ${j.seed || '—'}</span><span class="warn">${esc(j.err_text || '失败')}</span></div>
+      </div>
+      <div class="bar"><i></i></div>`;
+  } else { // queued
+    html = `<div class="thumb"><span class="ph">${CLOCK_SVG}${esc(j.name)}</span></div>
+      <div class="info">
+        <div class="l1"><span class="name">${esc(j.name)}</span><span class="t num">${esc(dur)}</span></div>
+        <div class="l2"><span class="num">seed ${j.seed || '—'}</span><span class="chip st-queued">排队</span></div>
+      </div>
+      <div class="bar"><i></i></div>`;
+  }
+  return { key: j.name, sig: meta, cls: 'card ' + stCls(j), html };
+}
+
+/* ================= Colab 渲染 ================= */
+function renderColab(list) {
+  const views = list || [];
+  const anyLive = views.some(v => v.tunnel_up);
+  $('c-empty').hidden = views.length > 0;
+  if (!views.length) { $('c-sec').hidden = true; $('c-sess').innerHTML = ''; updateDots(); return; }
+
+  // 会话卡
+  keyedRender($('c-sess'), views.map(v => {
+    const phaseBadge = v.tunnel_up
+      ? (v.phase === 'ready' ? '<span class="badge info">ready</span>'
+        : (v.phase === 'degraded' || v.phase === 'failed' || v.phase === '外壳无响应' ? `<span class="badge bad">${esc(v.phase)}</span>`
+          : `<span class="badge">${esc(v.phase || '…')}</span>`))
+      : '<span class="badge bad">离线</span>';
+    const dot = !v.tunnel_up ? '' : ((v.jobs || []).some(j => j.state === 'running') ? 'run' : 'live');
+    const opened = v.started ? `已开 <b class="num">${hum((Date.now() - new Date(v.started).getTime()) / 1000)}</b>` : '';
+    const html = `
+      <div>
+        <div class="id"><span class="dot ${dot}"></span>会话 <span class="mono">${esc(v.session)}</span> ${phaseBadge}</div>
+        <div class="meta">
+          ${v.tunnel_up ? `<span>隧道 <b class="num">UP :${v.port}</b></span>` : '<span>隧道 <b>DOWN</b></span><span class="num" style="color:var(--dim)">h3ctl up &lt;档案&gt; &lt;会话&gt;</span>'}
+          ${v.weights ? `<span>权重 <b>${esc(v.weights)}</b></span>` : ''}
+          ${opened ? `<span>${opened}</span>` : ''}
+        </div>
+        ${v.err ? `<div class="meta"><span style="color:var(--bad)">${esc(v.err)}</span></div>` : ''}
+      </div>
+      ${v.tunnel_up && v.gpu ? `<span class="gpu"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 18v3M12 18v3M17 18v3M7 3v3M12 3v3M17 3v3"/></svg>${esc(v.gpu.split('-')[0])}${v.load ? ' · ' + v.load + '%' : ''}</span>` : ''}`;
+    return { key: v.session, sig: JSON.stringify([v.tunnel_up, v.port, v.phase, v.gpu, v.load, v.weights, v.started, v.err, (v.jobs || []).map(j => j.state + j.pct).join('|')]), cls: 'sess', html };
+  }));
+
+  // 生成队列(全部活会话的 job 合并; 离线会话不渲染)
+  const jobs = [];
+  for (const v of views) if (v.tunnel_up) for (const j of (v.jobs || [])) jobs.push({ v, j });
+  $('c-sec').hidden = jobs.length === 0;
+  keyedRender($('c-jobs'), jobs.map(({ v, j }) => colRow(v.session, j)));
+  updateDots();
+}
+function colRow(sess, j) {
+  const small = [j.mode, j.width && j.height ? `${j.width}×${j.height}` : '', j.prompt].filter(Boolean).join(' · ');
+  let l1, l2, off, doneStroke = '';
+  if (j.state === 'running') {
+    l1 = '运行中'; l2 = `${Math.round(j.pct)}% · ${Math.round(j.elapsed_s)}s`;
+    off = RING_C * (1 - Math.min(100, j.pct) / 100);
+  } else if (j.state === 'queued') {
+    l1 = '排队'; l2 = '—'; off = RING_C;
+  } else if (j.state === 'done') {
+    l1 = `完成 · ${j.frames || '?'}f`; l2 = `${Math.round(j.elapsed_s)}s${j.size_b ? ' · ' + mb(j.size_b) : ''}`;
+    off = 0; doneStroke = ' style="stroke:#5fc992"';
+  } else if (j.state === 'failed') {
+    l1 = '失败'; l2 = clip(j.error, 18); off = RING_C;
+  } else { // cancelled
+    l1 = '已取消'; l2 = Math.round(j.elapsed_s) + 's'; off = RING_C;
+  }
+  const html = `<svg class="ring" viewBox="0 0 54 54" aria-hidden="true" style="width:44px;height:44px"><circle class="bgc" cx="27" cy="27" r="23"/><circle class="fgc" cx="27" cy="27" r="23" stroke-dasharray="${RING_C}" stroke-dashoffset="${(off == null ? RING_C : off).toFixed(1)}"${doneStroke}/></svg>
+    <div class="nm">${esc(j.name)} <small>${esc(small)}</small></div>
+    <div class="prog"><div class="l"><span>${l1}</span><span class="num">${esc(l2)}</span></div>
+    <div class="track"><i style="width:${j.state === 'running' ? Math.min(100, j.pct) : (j.state === 'done' ? 100 : 0)}%"></i></div></div>`;
+  return { key: sess + ':' + j.id, sig: JSON.stringify([j.state, j.pct, j.size_b, j.elapsed_s, j.error, small]), cls: 'job ' + j.state, html };
+}
+function clip(s, n) { s = String(s || ''); return s.length <= n ? s : s.slice(0, n) + '…'; }
+
+/* ================= 右栏(配额 / CU / 事件流) ================= */
+let retryUntil = 0;
+function renderSides(k, colab) {
+  // Kaggle 配额 + 限流提示
+  const q = k && k.quota;
+  const qEl = $('k-quota');
+  if (q) {
+    const alert = retryUntil > Date.now()
+      ? `<div class="refresh alert" id="retry-note">Kaggle 限流，${Math.ceil((retryUntil - Date.now()) / 1000)} 秒后重试</div>` : '';
+    const html = `<div class="row"><span>GPU 配额（本周）</span><span><b class="num">${esc(q.used)}</b> <span style="color:var(--dim)">/ ${esc(q.total)}</span></span></div>
+      <div class="track gpu"><i style="width:${Math.max(2, Math.min(100, q.width))}%"></i></div>
+      <div class="refresh">${esc(q.refresh)} 刷新 · 余 <span class="num">${esc(q.left)}</span></div>${alert}`;
+    if (qEl.dataset.sig !== html.slice(0, 64) + alert.length) { qEl.dataset.sig = html.slice(0, 64) + alert.length; qEl.innerHTML = html; }
+    qEl.hidden = false;
+  } else {
+    qEl.hidden = true;
+  }
+  // Colab CU 估算(全活会话合计)
+  const cEl = $('c-quota');
+  const cu = (colab || []).reduce((a, v) => a + (v.cu_est || 0), 0);
+  const texts = (colab || []).filter(v => v.cu_text).map(v => esc(v.cu_text));
+  if (cu > 0) {
+    cEl.innerHTML = `<div class="row"><span>计算单元（估算）</span><span><b class="num">${cu.toFixed(1)}</b> <span style="color:var(--dim)">CU 已用</span></span></div>
+      <div class="track"><i style="width:${Math.min(100, Math.max(2, Math.round(cu / 200 * 100)))}%;background:var(--ok)"></i></div>
+      <div class="refresh">${texts.join(' · ')}</div>`;
+    cEl.hidden = false;
+  } else {
+    cEl.hidden = true;
+  }
+  // 事件流(按侧过滤)
+  renderFeed('feed-k', 'kaggle');
+  renderFeed('feed-c', 'colab');
+}
+
+let evKeys = new Set();
+function renderFeed(elId, side) {
+  const list = (STATE.events || []).filter(e => e.side === side).slice(0, 30);
+  const el = $(elId);
+  const sig = list.map(e => e.t + '|' + e.text).join('\u0001');
+  if (el.dataset.sig === sig) return;
+  el.innerHTML = list.length ? list.map(e => {
+    const key = e.t + '|' + e.text;
+    const isNew = !evKeys.has(key);
+    const sp = e.text.indexOf(' ');
+    const tx = (sp > 0 && sp <= 8)
+      ? `<b>${esc(e.text.slice(0, sp))}</b>${esc(e.text.slice(sp))}`
+      : esc(e.text);
+    return `<div class="ev ${esc(e.cls || '')}${isNew ? ' new' : ''}"><time>${esc(e.t.slice(0, 5))}</time><div class="tx">${tx}${e.sub ? `<small>${esc(e.sub)}</small>` : ''}</div></div>`;
+  }).join('') : '<div class="empty" style="padding:24px 0">暂无事件</div>';
+  el.dataset.sig = sig;
+  evKeys = new Set(list.map(e => e.t + '|' + e.text));
+}
+
+/* ================= 顶栏动态 ================= */
+function updateDots() {
+  const k = STATE.kaggle || {};
+  const runs = k.runs || [];
+  const active = runs.length ? runs[runs.length - 1] : null;
+  $('dot-k').className = 'dot ' + (active && !active.frozen && active.status === 'RUNNING' ? 'run' : (active && active.status === 'COMPLETE' ? 'live' : ''));
+  const cols = STATE.colab || [];
+  $('dot-c').className = 'dot ' + (cols.some(v => v.tunnel_up && (v.jobs || []).some(j => j.state === 'running')) ? 'run'
+    : (cols.some(v => v.tunnel_up && v.phase === 'ready') ? 'live' : ''));
+  const act = runs.filter(r => !r.frozen);
+  $('brand-sub').textContent = act.length && act[act.length - 1].name ? act[act.length - 1].name : '出片进度';
+}
+function tickClock() {
+  const d = new Date();
+  $('clock').textContent = [d.getHours(), d.getMinutes(), d.getSeconds()].map(x => String(x).padStart(2, '0')).join(':');
+  if (retryUntil > Date.now()) {
+    const note = document.querySelector('#k-quota .refresh.alert');
+    if (note) note.textContent = `Kaggle 限流，${Math.ceil((retryUntil - Date.now()) / 1000)} 秒后重试`;
+  }
+}
+setInterval(tickClock, 1000);
+
+/* ================= 轮询 ================= */
+let STATE = {};
+function poll() {
+  fetch('/api/state').then(r => { if (!r.ok) throw 0; return r.json(); }).then(s => {
+    STATE = s;
+    renderKaggle(s.kaggle);
+    renderColab(s.colab);
+    renderSides(s.kaggle, s.colab);
+    $('sync-t').textContent = s.ts ? Math.max(0, Math.round(Date.now() / 1000 - s.ts)) + ' 秒前同步' : '同步中…';
+    if (s.kaggle && s.kaggle.retry_sec > 0) retryUntil = Date.now() + s.kaggle.retry_sec * 1000;
+    else retryUntil = 0;
+    retryPv();
+  }).catch(() => { $('sync-t').textContent = '同步失败(服务还在?)'; });
+}
+setInterval(poll, 2000);
+poll();
+tickClock();
+</script>
+</body>
+</html>

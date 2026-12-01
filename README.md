@@ -1,8 +1,8 @@
 # H3 · MiniMax H3 Colab 生产管线
 
-![version](https://img.shields.io/badge/version-0.1.2-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab-lightgrey)
+![version](https://img.shields.io/badge/version-0.2.0-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab-lightgrey)
 
-**v0.1.2**（2026-11-22）· 变更记录见 [docs/CHANGELOG.md](docs/CHANGELOG.md)
+**v0.2.0**（2026-12-01）· 变更记录见 [docs/CHANGELOG.md](docs/CHANGELOG.md)
 
 在 Google Colab（AI Pro 订阅，标准 A100 / 每月 CU 包）上部署开源的 MiniMax H3 视频/图像生成模型：
 **站点矩阵配置化启动、方案按需加载、视频三模式 ~100s/条、生图便宜档（L4/T4）~0.01-0.02 CU/条** 的生产管线。
@@ -75,11 +75,13 @@ h3ctl gen --mode t2v --recipe pika …      # h3turbo 内: 官方 turbo ↔ pika
 
 # 4) 观察 / 收工（销毁只听你的显式指令）
 h3ctl status h3 && h3ctl logs h3 --follow && h3ctl down h3
+h3ctl dashboard                               # 本地 Web 实时看板(Kaggle+Colab 双线, 只读): http://127.0.0.1:18080
 ```
 
 # Kaggle T4×2 线（零 CU, 45h GPU/周; 需 kaggle CLI + auth login, 详见 kaggle/README.md）
 h3ctl kaggle gen --name demo --prompt-file 提示词.txt --ref 设定板.jpg --seed 42 --resolution 480p --seconds 5
 h3ctl kaggle status && h3ctl kaggle quota
+h3ctl dashboard                               # 推送后 ~2h 黑盒期 → 看板实时看 N/9 完成 + 逐条抽帧预览
 
 脚本流兜底（不用 Go 时）：`MACHINE=A100 WEIGHTS=h3turbo bash scripts/h3_up.sh h3` →
 `bash scripts/h3_tunnel.sh h3` → `python3 scripts/h3_generate.py --mode t2v --prompt …`
@@ -87,7 +89,7 @@ h3ctl kaggle status && h3ctl kaggle quota
 ## 项目结构
 
 ```
-h3ctl/      主程序（Go 单二进制: vm/load/gen/logs/down…）— 持续完善的主战场
+h3ctl/      主程序（Go 单二进制: vm/load/gen/kaggle/dashboard/logs/down…）— 持续完善的主战场
 colab/      VM 端两件: bootstrap_h3.py(引导+档案) + h3api.py(契约外壳) [archived/ = 退役归档]
 scripts/    脚本流兜底(h3_up/tunnel/down/generate) + 批量示例 [archived/]
 workflows/  外壳引用的 API 模板（agent 不直接碰）[archived/ = 异家族退役]
