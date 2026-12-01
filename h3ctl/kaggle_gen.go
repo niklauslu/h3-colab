@@ -15,6 +15,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -110,7 +111,8 @@ func cmdKaggle(args []string) error {
 		if err != nil {
 			return err
 		}
-		return kagglePull(slug, *dir)
+		_, perr := kagglePull(slug, *dir)
+		return perr
 	case "quota":
 		out, err := kaggleOut("quota")
 		if err != nil {
@@ -423,17 +425,103 @@ func cmdKaggleGen(args []string) error {
 		switch st {
 		case "COMPLETE":
 			okf(kaggleMod, "运行完成(%s)", time.Since(t0).Round(time.Second))
-			return kagglePull(full, dest4name(*name))
-		case "ERROR", "CANCEL":
+			dest, err := kagglePull(full, "")
+			if err != nil {
+				return err
+			}
+			return kaggleResumeIfMissing(*jobsFile, *name, *variant, string(*refMode), dest)
+		case "ERROR", "CANCEL", "CANCEL_ACKNOWLEDGED", "CANCEL_REQUESTED":
+			// 超时被平台杀(timeout 上限 SIGKILL=exit 137, 11/24 实测)也会走 CANCEL_ACKNOWLEDGED;
+			// 已完成条目不丢(batch_results.json 与 mp4 均已落 /kaggle/working 并外推 Dataset), 拉回后自动补做缺失条
 			logs, _ := kaggleOutRetry("kernels", "logs", full)
-			errf(kaggleMod, "运行失败(%s)。日志尾部:\n%s", st, kaggleLogTail(logs))
-			return fmt.Errorf("kernel %s", st)
+			warnf(kaggleMod, "kernel 非正常终态(%s), 尝试拉回已完成条目。日志尾部:\n%s", st, kaggleLogTail(logs))
+			dest, pullErr := kagglePull(full, "")
+			if pullErr != nil {
+				return fmt.Errorf("kernel %s 且产物拉取失败: %v", st, pullErr)
+			}
+			if err := kaggleResumeIfMissing(*jobsFile, *name, *variant, string(*refMode), dest); err != nil {
+				return err
+			}
+			return fmt.Errorf("kernel %s(缺失条目已自动补做, 见上方输出)", st)
 		}
 	}
 }
 
-func dest4name(name string) string {
-	return ""
+// kaggleResumeIfMissing — 终态后对照 batch_results.json 找 ok!=true 的缺失条目, 起子进程 kernel 自动补做。
+// 仅 --jobs 批量模式生效; 子进程设 H3_NO_RESUME=1 防递归(补做轮再缺就报给人工)。
+func kaggleResumeIfMissing(jobsFile, name, variant, refMode, dest string) error {
+	if jobsFile == "" || os.Getenv("H3_NO_RESUME") != "" {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(dest, "outputs", "batch_results.json"))
+	if err != nil {
+		warnf(kaggleMod, "无 batch_results.json(%v), 跳过自动补做", err)
+		return nil
+	}
+	var rows []map[string]any
+	if json.Unmarshal(b, &rows) != nil {
+		return nil
+	}
+	done := map[string]bool{}
+	for _, r := range rows {
+		if n, _ := r["name"].(string); n != "" {
+			if ok, _ := r["ok"].(bool); ok {
+				done[n] = true
+			}
+		}
+	}
+	raw, err := os.ReadFile(jobsFile)
+	if err != nil {
+		return nil
+	}
+	var all []map[string]any
+	if json.Unmarshal(raw, &all) != nil {
+		return nil
+	}
+	var missing []map[string]any
+	for _, j := range all {
+		if n, _ := j["name"].(string); n != "" && !done[n] {
+			missing = append(missing, j)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	names := make([]string, len(missing))
+	for i, j := range missing {
+		names[i], _ = j["name"].(string)
+	}
+	warnf(kaggleMod, "检测到 %d 条未完成(%s), 自动起补做 kernel…", len(missing), strings.Join(names, ","))
+	tmp, err := os.CreateTemp("", "h3-resume-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	mb, _ := json.MarshalIndent(missing, "", "  ")
+	if _, err := tmp.Write(mb); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(self, "kaggle", "gen",
+		"--jobs", tmp.Name(),
+		"--name", name+"-resume",
+		"--variant", variant,
+		"--ref-mode", refMode,
+	)
+	cmd.Env = append(os.Environ(), "H3_NO_RESUME=1")
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("补做 kernel 失败: %w", err)
+	}
+	return nil
 }
 
 // kaggleUploadRefs — 参考图打包私有 Dataset, jobs 里改写为 /kaggle/input/<slug>/<basename>
@@ -672,29 +760,29 @@ func kaggleRefsDataset(user, name string, jobs []map[string]any) (string, error)
 	return slug, nil
 }
 
-// kagglePull — 拉产物到 dest, 打印 batch_results 摘要
-func kagglePull(slug, dest string) error {
+// kagglePull — 拉产物到 dest(空则自动落 outputs/<slug尾段>_<时间戳>), 打印 batch_results 摘要; 返回实际 dest
+func kagglePull(slug, dest string) (string, error) {
 	if dest == "" {
 		parts := strings.Split(slug, "/")
 		dest = filepath.Join("outputs", fmt.Sprintf("%s_%s", parts[len(parts)-1], time.Now().Format("20060102_150405")))
 	}
 	if err := os.MkdirAll(dest, 0o755); err != nil {
-		return err
+		return "", err
 	}
 	out, err := kaggleOutRetry("kernels", "output", slug, "-p", dest, "--file-pattern", "outputs/")
 	if err != nil {
-		return fmt.Errorf("output 拉取失败: %v | %s", err, truncate([]byte(out)))
+		return dest, fmt.Errorf("output 拉取失败: %v | %s", err, truncate([]byte(out)))
 	}
 	okf(kaggleMod, "产物已下载: %s", dest)
 	kagglePrune(dest) // --file-pattern 实测不过滤: 剪掉 Wan2GP/.git 等工作目录垃圾, 只留 outputs/
 	br := filepath.Join(dest, "outputs", "batch_results.json")
 	b, err := os.ReadFile(br)
 	if err != nil {
-		return fmt.Errorf("batch_results.json 未随产物下载(%s): %w", br, err)
+		return dest, fmt.Errorf("batch_results.json 未随产物下载(%s): %w", br, err)
 	}
 	var rows []map[string]any
 	if json.Unmarshal(b, &rows) != nil {
-		return nil
+		return dest, nil
 	}
 	hr("Kaggle 批处理结果")
 	for _, r := range rows {
@@ -705,7 +793,7 @@ func kagglePull(slug, dest string) error {
 		fmt.Printf("%s %-18s %vx%-4v %3vf %2vs seed %-5v %6.1fs  %s\n",
 			mark, r["name"], r["w"], r["h"], r["frames"], r["steps"], r["seed"], r["elapsed_s"], kaggleShortBase(r["path"]))
 	}
-	return nil
+	return dest, nil
 }
 
 // kaggleLogTail — 失败时日志尾部

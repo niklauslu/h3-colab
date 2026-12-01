@@ -31,9 +31,11 @@ func kaggleFramesOf(durKey string) int {
 }
 
 // kaggleTimeoutAuto — 按任务清单估算 kernel 执行秒数(--timeout 的真实语义是执行上限, 超时被平台 SIGKILL=exit 137, 11/24 实测):
-// 固定 420s(下载+加载) + 每条(prompt 编码+VAE ~150s + 去噪 帧数×2.2s×分辨率系数) + 收尾 300s
+// 固定 600s(下载+加载, EP07 实测 ~720s 含权重热身) + 每条(prompt 编码+VAE ~150s + 去噪 帧数×2.2s×分辨率系数) + 收尾 300s,
+// 最后整体 +33% 安全余量 —— 12/01 EP07 实测估算 7100s 与实际 7200s 几乎零余量, 末条 E09 被杀;
+// 超时只废未完成条(已完成条不丢, 守望侧会自动补做缺失条), 但余量该留还是要留。
 func kaggleTimeoutAuto(jobs []map[string]any) int {
-	est := 420 + 300
+	est := 600 + 300
 	resCoef := map[string]float64{"360p": 0.5, "480p": 1.0, "540p": 1.3, "720p": 2.2}
 	for _, j := range jobs {
 		res, _ := j["resolution"].(string)
@@ -47,7 +49,7 @@ func kaggleTimeoutAuto(jobs []map[string]any) int {
 		dur, _ := j["duration"].(string)
 		est += 150 + int(float64(kaggleFramesOf(dur))*2.2*coef)
 	}
-	return est
+	return est + est/3 // 33% 安全余量
 }
 
 // ---------- kaggle CLI 封装(惯例同 colab.go: 合并 stdout/stderr, 错误附输出) ----------
