@@ -17,3 +17,6 @@ h3ctl/h3ctl
 # 系统与编辑器
 .DS_Store
 *.log
+
+# 编辑器/agent 配置
+.zcode/
