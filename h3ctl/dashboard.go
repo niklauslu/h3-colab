@@ -609,6 +609,19 @@ var runWatches = map[string]*runWatch{} // slug → watch
 func dashKaggleLoop() {
 	backoff := 0
 	quotaTick := 0
+	// 启动即查一轮(主循环先睡 60s 才首轮, 已 COMPLETE 的 run 会干等一分钟仍显示 0/9 等待 —— 12/02 EP08 实测)。
+	// 首轮 reconcile 会拉 status + batch_results + 产物清单, 终态 run 的 done/failed/预览立即落位。
+	dash.mu.Lock()
+	firstSlug := ""
+	if n := len(dash.kag.Runs); n > 0 {
+		firstSlug = dash.kag.Runs[n-1].Slug
+	}
+	dash.mu.Unlock()
+	if firstSlug != "" {
+		if err := dashKagglePoll(firstSlug, 0); err != nil {
+			debugf(dashMod, "启动首轮轮询失败(主循环重试): %v", err)
+		}
+	}
 	for {
 		wait := dashKagTick << backoff // 60s→120s→240s…
 		if wait > 10*time.Minute {
