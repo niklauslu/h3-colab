@@ -7,6 +7,25 @@
 
 # Changelog
 
+## [0.2.1] - 2026-12-02
+
+### 改进：看板历史 run 收敛为独立 `/history` 分页页（主页永远只盯当前在跑的一个）
+
+- **问题**：`/api/state` 的 `kaggle.runs` 每条都被渲染成阶段卡堆在主页，跑的 EP 越多堆得越长。
+- **主页**：只渲染 active run（`dashboard_state.json` 对应的最后一个未冻结 run；全部冻结/无 active
+  显示空态引导）；标题行右侧新增轻量入口「历史 N 条 →」。
+- **`/history` 分页页**：同一 `dashHTML` 客户端路由（服务端两路径返回同一 HTML，前端按
+  `location.pathname` 切视图，pushState 无刷新切换、浏览器前进后退可用）。紧凑行列表
+  （推送时间 · run 名 · slug · N/M 完成 · 终态 badge 完成/被截断/失败/进行中 · 总耗时），
+  每页 10 条，`‹ 2 / 5 ›` 翻页 + 键盘 ←/→；行尾「查看」展开该 run 的分镜卡网格（复用 kagCard
+  只读渲染，不触发预览拉取；老 run 的 mp4 不在产物 Dataset 顶层时显示时钟占位）；
+  顶部「← 返回看板」；无历史显示空态。数据全部来自现有 `/api/state`，零新后端端点。
+- **后端**：run 历史软上限 `dashRunsCap=100`（`dashAssembleRuns` 与 gen 侧 `dashSaveBoardState`
+  统一口径，超过丢最旧并注释说明），防 JSON 与 `/api/state` 全量下发无界膨胀。
+- **修复**：历史入口链接缺 `id="hist-link"`，`renderKaggle` 写文本时 `getElementById` 返回 null
+  抛错被轮询 catch 吞掉 → 整页渲染挂、右上角常显「同步失败」。另：启动日志打印数据目录
+  `~/.h3ctl`（state/runs/cache/preview 固定于此，与启动目录无关）。
+
 ## [0.2.0] - 2026-12-01
 
 ### 新增：`h3ctl dashboard` 本地 Web 实时看板（Kaggle + Colab 双线一页看全）

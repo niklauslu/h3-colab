@@ -283,6 +283,41 @@ a.thumb { color: inherit; text-decoration: none; }
 .job.failed .prog .l span:first-child { color: var(--bad); }
 .job.cancelled .prog .l span:first-child { color: var(--dim); }
 .quota .refresh.alert { color: var(--bad); }
+
+/* ===== 历史入口与 /history 分页页(同一暗色 token, 行密度参照 .ev) ===== */
+.hist-bar { display: flex; justify-content: flex-end; margin: 0 0 12px; }
+.hist-link { color: var(--muted); font-size: var(--t-sm); text-decoration: none; border-bottom: 1px dotted var(--dim); transition: color 150ms var(--ease), border-color 150ms var(--ease); }
+.hist-link:hover { color: var(--fg); border-bottom-color: var(--fg); }
+body.hist main { grid-template-columns: 1fr; }
+body.hist aside { display: none; }
+.hrow {
+  display: flex; align-items: center; gap: 14px; padding: 9px 2px; flex-wrap: wrap;
+  border-bottom: 1px solid rgba(255,255,255,.04); font-size: var(--t-sm);
+}
+.hrow time { color: var(--dim); font-family: var(--mono); font-size: var(--t-xs); flex: none; }
+.hrow .nm { color: var(--fg-2); font-weight: 590; }
+.hrow .slug { color: var(--dim); font-family: var(--mono); font-size: var(--t-xs); }
+.hrow .cnt { font-family: var(--mono); font-size: var(--t-xs); color: var(--dim); }
+.hrow .cnt b { color: var(--fg-2); font-weight: 550; }
+.hrow .dur { color: var(--dim); font-family: var(--mono); font-size: var(--t-xs); }
+.hrow .grow { flex: 1; }
+.hrow .btn {
+  padding: 3px 10px; border: 0; border-radius: 6px; background: var(--surface-2);
+  color: var(--muted); font-size: var(--t-xs); font-weight: 550;
+  box-shadow: 0 0 0 1px var(--border); transition: color 150ms var(--ease);
+}
+.hrow .btn:hover { color: var(--fg); }
+.hist-detail { padding: 12px 0 16px; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 16px 0 0; }
+.pager button {
+  padding: 5px 14px; border: 0; border-radius: 7px; background: var(--surface);
+  color: var(--muted); font-weight: 550; font-size: var(--t-sm);
+  box-shadow: 0 0 0 1px var(--border); transition: color 150ms var(--ease);
+}
+.pager button:hover:not(:disabled) { color: var(--fg); }
+.pager button:disabled { opacity: .35; cursor: default; }
+.pager .ind { color: var(--fg-2); font-size: var(--t-sm); }
+@media (max-width: 640px) { .hrow { gap: 8px 10px; } }
 </style>
 </head>
 <body>
@@ -313,6 +348,7 @@ a.thumb { color: inherit; text-decoration: none; }
 <main>
   <!-- ================= Kaggle pane ================= -->
   <section class="stage pane" id="pane-kaggle" role="tabpanel">
+    <div class="hist-bar" id="hist-bar" hidden><a class="hist-link" id="hist-link" href="/history">历史 0 条 →</a></div>
     <div id="heroes"></div>
 
     <div id="k-sec" hidden>
@@ -350,6 +386,25 @@ a.thumb { color: inherit; text-decoration: none; }
     </div>
   </section>
 
+  <!-- ================= 历史页(/history, 同一 HTML 客户端路由) ================= -->
+  <section class="stage" id="pane-history" hidden>
+    <div class="sec-h">
+      <h2>Run 历史</h2>
+      <a class="hist-link" href="/">← 返回看板</a>
+    </div>
+    <div id="hist-list"></div>
+    <div class="empty" id="hist-empty" hidden>
+      <h3>还没有历史记录</h3>
+      <p>每次 <code>h3ctl kaggle gen</code> 推送都会在这里留档，跑一次就有了。</p>
+      <code>h3ctl kaggle gen --jobs tasks.json --name ep08 --resolution 480p</code>
+    </div>
+    <div class="pager" id="hist-pager" hidden>
+      <button id="pg-prev" aria-label="上一页(←)">‹</button>
+      <span class="ind num" id="pg-ind">1 / 1</span>
+      <button id="pg-next" aria-label="下一页(→)">›</button>
+    </div>
+  </section>
+
   <!-- ================= 右栏(随 Tab 切换) ================= -->
   <aside data-od-id="sidebar">
     <div class="h"><h2>事件流</h2><span class="eyebrow" id="side-eyebrow">Kaggle</span></div>
@@ -368,18 +423,37 @@ a.thumb { color: inherit; text-decoration: none; }
 
 <script>
 'use strict';
-/* ================= Tab 切换(右栏一起换, 不只换标题) ================= */
+/* ================= Tab 切换 + /history 客户端路由(两路径同一 HTML) ================= */
 const tabs = [document.getElementById('tab-k'), document.getElementById('tab-c')];
-tabs.forEach((t, i) => t.addEventListener('click', () => setTab(i)));
+let tabIdx = 0;
+let histView = location.pathname === '/history';
+tabs.forEach((t, i) => t.addEventListener('click', () => { if (histView) go('/'); setTab(i); }));
 function setTab(i) {
-  tabs.forEach(x => x.setAttribute('aria-selected', 'false'));
-  tabs[i].setAttribute('aria-selected', 'true');
-  document.getElementById('pane-kaggle').hidden = i !== 0;
-  document.getElementById('pane-colab').hidden = i !== 1;
+  tabIdx = i;
+  tabs.forEach((x, k) => x.setAttribute('aria-selected', String(k === i)));
   document.getElementById('side-eyebrow').textContent = i ? 'Colab' : 'Kaggle';
   document.getElementById('side-k').hidden = i !== 0;
   document.getElementById('side-c').hidden = i !== 1;
+  applyRoute();
 }
+function applyRoute() { // pane 可见性统一收口(主页双 Tab / 历史页占满主区, 右栏隐藏)
+  document.body.classList.toggle('hist', histView);
+  document.getElementById('pane-history').hidden = !histView;
+  document.getElementById('pane-kaggle').hidden = histView || tabIdx !== 0;
+  document.getElementById('pane-colab').hidden = histView || tabIdx !== 1;
+  if (histView) renderHistory();
+}
+function go(path) {
+  if (location.pathname !== path) history.pushState({}, '', path);
+  histView = path === '/history';
+  applyRoute();
+}
+window.addEventListener('popstate', () => { histView = location.pathname === '/history'; applyRoute(); });
+// 站内相对链接走 pushState(免整页刷新打断 2s 轮询); 新开标签(target)与外站链接不受影响
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[href^="/"]');
+  if (a && !a.target) { e.preventDefault(); go(a.getAttribute('href')); }
+});
 
 /* ================= 工具 ================= */
 const $ = id => document.getElementById(id);
@@ -459,73 +533,76 @@ function runBadge(r) {
 function stCls(j) { return { done: 'done', running: 'running', queued: 'queued', failed: 'failed' }[j.state] || 'queued'; }
 
 /* ================= Kaggle 渲染 ================= */
-let kagEmptySig = '';
 function renderKaggle(k) {
   const runs = (k && k.runs) || [];
-  const live = runs.filter(r => r.slug);
-  const hasAny = live.length > 0 && live[live.length - 1].slug;
-  $('k-empty').hidden = !!hasAny;
-  $('k-sec').hidden = !hasAny;
+  const all = runs.filter(r => r.slug);
+  // 主页只盯当前在跑的一个: runs 里最后一个未冻结 run(dashboard_state 对应);
+  // 全部冻结/无 active → 空态引导, 历史去 /history 分页页看
+  let active = null;
+  for (let i = all.length - 1; i >= 0; i--) if (!all[i].frozen) { active = all[i]; break; }
+  $('k-empty').hidden = !!active;
+  $('k-sec').hidden = !active;
+  $('hist-bar').hidden = all.length === 0;
+  $('hist-link').textContent = `历史 ${all.length} 条 →`;
 
-  // 阶段卡: 老冻结在前, active 收尾(设计稿 hero)
-  const items = live.map(r => {
-    const done = r.done || 0, failed = r.failed || 0, total = r.total || 0;
-    const runJob = (r.jobs || []).find(j => j.state === 'running');
-    const doneW = total ? (done / total * 100) : 0;
-    const runW = total && runJob ? Math.min(100, runJob.pct) / total * 100 : 0;
-    const pushed = (r.pushed_at || '').slice(11, 16);
-    let hintL = pushed ? `${pushed} 推送` : '';
-    if (r.started_at) hintL += ` · ${r.started_at} RUNNING`;
-    let hintR;
-    if (r.status === 'RUNNING' && total - done - failed > 0 && r.avg_s > 0) {
-      hintR = `预计 <b class="num">${hhmm(r.eta_sec)}</b> 全部完成（剩 ${total - done - failed} 条 ≈ ${hum(r.eta_sec)}）`;
-    } else if (r.status === 'RUNNING') {
-      hintR = '外推中…（首条完成后可得条均）';
-    } else if (r.frozen && r.summary) {
-      hintR = esc(r.summary);
-    } else {
-      hintR = '';
-    }
-    const slugHtml = r.frozen
-      ? `<span class="slug">${esc(r.slug)}</span>`
-      : `<span class="slug"><a href="https://www.kaggle.com/code/${esc(r.slug)}" target="_blank" rel="noreferrer">${esc(r.slug)}</a></span>`;
-    const html = `
-      <div>
-        <div class="k">${runBadge(r)}${slugHtml}</div>
-        <div class="meta">
-          <span>机型 <b>T4 × 2</b></span>
-          <span>已运行 <b class="num">${hum(r.elapsed_sec)}</b></span>
-          ${r.timeout ? `<span>timeout 上限 <b class="num">${r.timeout}s</b></span>` : ''}
-          <span>参考图 <b>${r.refs || 0} 张 · Dataset 挂载</b></span>
-        </div>
-      </div>
-      <div class="count">
-        <div class="big num">${done + failed}<small>/ ${total}</small></div>
-        <div class="lbl">已完成 · 平均 <span class="num">${humMin(r.avg_s)}</span>/条</div>
-      </div>
-      <div class="track" role="progressbar" aria-valuenow="${Math.round(doneW + runW)}" aria-valuemin="0" aria-valuemax="100" aria-label="总进度">
-        <i class="done" style="width:${doneW}%"></i><i class="run" style="width:${runW}%"></i>
-      </div>
-      <div class="track-hint"><span>${hintL}</span><span class="eta">${hintR}</span></div>`;
-    return { key: r.slug, sig: JSON.stringify([r.status, done, failed, total, r.avg_s, r.eta_sec, r.elapsed_sec, r.frozen, r.trunc, r.summary, runJob ? runJob.pct : 0]), cls: 'hero' + (r.frozen ? ' frozen' : ''), html };
-  });
-  keyedRender($('heroes'), items);
-
-  // 分镜卡网格(只渲染 active run 的 jobs)
-  const active = live.length ? live[live.length - 1] : null;
-  const jobs = active && !active.frozen ? (active.jobs || []) : [];
-  keyedRender($('k-grid'), jobs.map(kagCard));
+  keyedRender($('heroes'), active ? [heroCard(active)] : []);
+  keyedRender($('k-grid'), active ? (active.jobs || []).map(kagCard) : []);
   updateDots();
+}
+function heroCard(r) {
+  const done = r.done || 0, failed = r.failed || 0, total = r.total || 0;
+  const runJob = (r.jobs || []).find(j => j.state === 'running');
+  const doneW = total ? (done / total * 100) : 0;
+  const runW = total && runJob ? Math.min(100, runJob.pct) / total * 100 : 0;
+  const pushed = (r.pushed_at || '').slice(11, 16);
+  let hintL = pushed ? `${pushed} 推送` : '';
+  if (r.started_at) hintL += ` · ${r.started_at} RUNNING`;
+  let hintR;
+  if (r.status === 'RUNNING' && total - done - failed > 0 && r.avg_s > 0) {
+    hintR = `预计 <b class="num">${hhmm(r.eta_sec)}</b> 全部完成（剩 ${total - done - failed} 条 ≈ ${hum(r.eta_sec)}）`;
+  } else if (r.status === 'RUNNING') {
+    hintR = '外推中…（首条完成后可得条均）';
+  } else if (r.frozen && r.summary) {
+    hintR = esc(r.summary);
+  } else {
+    hintR = '';
+  }
+  const slugHtml = r.frozen
+    ? `<span class="slug">${esc(r.slug)}</span>`
+    : `<span class="slug"><a href="https://www.kaggle.com/code/${esc(r.slug)}" target="_blank" rel="noreferrer">${esc(r.slug)}</a></span>`;
+  const html = `
+    <div>
+      <div class="k">${runBadge(r)}${slugHtml}</div>
+      <div class="meta">
+        <span>机型 <b>T4 × 2</b></span>
+        <span>已运行 <b class="num">${hum(r.elapsed_sec)}</b></span>
+        ${r.timeout ? `<span>timeout 上限 <b class="num">${r.timeout}s</b></span>` : ''}
+        <span>参考图 <b>${r.refs || 0} 张 · Dataset 挂载</b></span>
+      </div>
+    </div>
+    <div class="count">
+      <div class="big num">${done + failed}<small>/ ${total}</small></div>
+      <div class="lbl">已完成 · 平均 <span class="num">${humMin(r.avg_s)}</span>/条</div>
+    </div>
+    <div class="track" role="progressbar" aria-valuenow="${Math.round(doneW + runW)}" aria-valuemin="0" aria-valuemax="100" aria-label="总进度">
+      <i class="done" style="width:${doneW}%"></i><i class="run" style="width:${runW}%"></i>
+    </div>
+    <div class="track-hint"><span>${hintL}</span><span class="eta">${hintR}</span></div>`;
+  return { key: r.slug, sig: JSON.stringify([r.status, done, failed, total, r.avg_s, r.eta_sec, r.elapsed_sec, r.frozen, r.trunc, r.summary, runJob ? runJob.pct : 0]), cls: 'hero' + (r.frozen ? ' frozen' : ''), html };
 }
 function kagCard(j) {
   const dur = `${j.duration || '?'}s · ${j.frames || '?'}f`;
   const meta = JSON.stringify([j.state, j.preview, j.mp4, j.size_b, j.done_at, j.start_at, j.pct, j.est_s, j.elapsed_s, j.err_text]);
   let html = '';
   if (j.state === 'done') {
-    const link = j.mp4 ? `<a class="thumb" href="/preview?f=${encodeURIComponent(j.mp4)}" target="_blank" rel="noreferrer" title="点开审片">${pvImg(j.preview, j.name)}
-        <span class="top"><span class="chip st-done">✓ ${Math.round(j.elapsed_s)}s</span>${j.size_b ? `<span class="chip">${mb(j.size_b)}</span>` : ''}</span></a>`
-      : `<div class="thumb">${pvImg(j.preview, j.name)}<span class="top"><span class="chip st-done">✓ ${Math.round(j.elapsed_s)}s</span></span></div>`;
-    html = `${link}
+    // 冻结历史 run 可能无缓存预览(mp4 已不在产物 Dataset 顶层) → 时钟占位; 有缓存仍可点开审片
+    const top = `<span class="top"><span class="chip st-done">✓ ${Math.round(j.elapsed_s)}s</span>${j.size_b ? `<span class="chip">${mb(j.size_b)}</span>` : ''}</span>`;
+    const thumb = (j.preview || j.mp4)
+      ? (j.mp4
+        ? `<a class="thumb" href="/preview?f=${encodeURIComponent(j.mp4)}" target="_blank" rel="noreferrer" title="点开审片">${pvImg(j.preview, j.name)}${top}</a>`
+        : `<div class="thumb">${pvImg(j.preview, j.name)}${top}</div>`)
+      : `<div class="thumb"><span class="ph">${CLOCK_SVG}${esc(j.name)}</span>${top}</div>`;
+    html = `${thumb}
       <div class="info">
         <div class="l1"><span class="name">${esc(j.name)}</span><span class="t num">${esc(dur)}</span></div>
         <div class="l2"><span class="num">seed ${j.seed || '—'}</span><span>${esc(j.done_at || '')}</span></div>
@@ -626,6 +703,84 @@ function colRow(sess, j) {
 }
 function clip(s, n) { s = String(s || ''); return s.length <= n ? s : s.slice(0, n) + '…'; }
 
+/* ================= /history 分页页(数据全来自 /api/state 的 kaggle.runs, 无新端点) ================= */
+const HIST_PAGE = 10; // 每页条数
+let histPage = 1;     // 当前页(新→旧)
+let histOpen = null;  // 展开分镜卡网格的 run slug(同时只开一个)
+let histSig = '';
+
+function histRuns() {
+  const rs = ((STATE.kaggle || {}).runs || []).filter(r => r.slug);
+  return rs.slice().reverse(); // 后端 oldest→newest, 页面新→旧
+}
+function histBadge(r) { // 终态: 完成/被截断/失败/进行中
+  const st = r.status || '';
+  if (!r.frozen) {
+    if (st === 'RUNNING' || st === 'QUEUED') return '<span class="badge"><span class="dot run"></span>进行中</span>';
+    if (st === 'COMPLETE') return '<span class="badge ok">完成</span>';
+    if (st === 'ERROR') return '<span class="badge bad">失败</span>';
+    if (st.startsWith('CANCEL')) return '<span class="badge bad">被截断</span>';
+    return '<span class="badge">等待…</span>';
+  }
+  if (r.trunc || st.startsWith('CANCEL')) return '<span class="badge bad">被截断</span>';
+  if (st === 'COMPLETE') return '<span class="badge ok">完成</span>';
+  if (st === 'ERROR') return '<span class="badge bad">失败</span>';
+  if (st && st !== '—') return `<span class="badge">${esc(st)}</span>`;
+  return '<span class="badge">历史</span>';
+}
+function histGo(p) {
+  const pages = Math.max(1, Math.ceil(histRuns().length / HIST_PAGE));
+  histPage = Math.min(pages, Math.max(1, p));
+  renderHistory();
+}
+function renderHistory() {
+  const all = histRuns();
+  const pages = Math.max(1, Math.ceil(all.length / HIST_PAGE));
+  if (histPage > pages) histPage = pages;
+  // 数据/页码/展开态都没变就不重建(防展开区预览图随 2s 轮询闪)
+  const sig = JSON.stringify([histPage, histOpen,
+    all.map(r => [r.slug, r.status, r.frozen, r.trunc, r.done, r.total, r.elapsed_sec])]);
+  if (sig === histSig) return;
+  histSig = sig;
+  const parts = [];
+  for (const r of all.slice((histPage - 1) * HIST_PAGE, histPage * HIST_PAGE)) {
+    const short = r.slug.includes('/') ? r.slug.slice(r.slug.indexOf('/') + 1) : r.slug;
+    const open = histOpen === r.slug;
+    const dur = (r.elapsed_sec || 0) > 0 ? hum(r.elapsed_sec) : '—';
+    parts.push(`<div class="hrow"><time>${esc((r.pushed_at || '').slice(5, 16))}</time>` +
+      `<span class="nm">${esc(r.name || short)}</span><span class="slug">${esc(short)}</span>` +
+      `<span class="cnt"><b>${r.done || 0}</b>/${r.total || 0} 完成</span>${histBadge(r)}` +
+      `<span class="dur">总耗时 ${esc(dur)}</span><span class="grow"></span>` +
+      `<button class="btn" data-open="${esc(r.slug)}">${open ? '收起' : '查看'}</button></div>`);
+    if (open) { // 展开: 复用 kagCard 只读渲染(不触发预览拉取; 无明细冻结 run 说明一句)
+      const jobs = r.jobs || [];
+      parts.push(`<div class="hist-detail">` + (jobs.length
+        ? `<div class="grid">${jobs.map(j => kagCard(j).html).join('')}</div>`
+        : `<div class="empty" style="padding:14px 0">无分镜明细（仅补做接棒时冻结的 run 会留明细）</div>`) + `</div>`);
+    }
+  }
+  $('hist-list').innerHTML = parts.join('');
+  $('hist-empty').hidden = all.length > 0;
+  $('hist-pager').hidden = pages <= 1;
+  $('pg-prev').disabled = histPage <= 1;
+  $('pg-next').disabled = histPage >= pages;
+  $('pg-ind').textContent = `${histPage} / ${pages}`;
+}
+$('hist-list').addEventListener('click', e => {
+  const b = e.target.closest('button[data-open]');
+  if (!b) return;
+  histOpen = histOpen === b.dataset.open ? null : b.dataset.open;
+  renderHistory();
+});
+$('pg-prev').addEventListener('click', () => histGo(histPage - 1));
+$('pg-next').addEventListener('click', () => histGo(histPage + 1));
+// 键盘 ←/→ 翻页(仅历史页生效)
+document.addEventListener('keydown', e => {
+  if (!histView || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'ArrowLeft') histGo(histPage - 1);
+  else if (e.key === 'ArrowRight') histGo(histPage + 1);
+});
+
 /* ================= 右栏(配额 / CU / 事件流) ================= */
 let retryUntil = 0;
 function renderSides(k, colab) {
@@ -709,12 +864,14 @@ function poll() {
     renderKaggle(s.kaggle);
     renderColab(s.colab);
     renderSides(s.kaggle, s.colab);
+    if (histView) renderHistory();
     $('sync-t').textContent = s.ts ? Math.max(0, Math.round(Date.now() / 1000 - s.ts)) + ' 秒前同步' : '同步中…';
     if (s.kaggle && s.kaggle.retry_sec > 0) retryUntil = Date.now() + s.kaggle.retry_sec * 1000;
     else retryUntil = 0;
     retryPv();
   }).catch(() => { $('sync-t').textContent = '同步失败(服务还在?)'; });
 }
+applyRoute(); // 按 location.pathname 定初始视图(/ 或 /history)
 setInterval(poll, 2000);
 poll();
 tickClock();

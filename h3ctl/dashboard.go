@@ -53,6 +53,7 @@ const (
 	dashKagTick = 60 * time.Second // Kaggle 外部 API 轮询下限(429 时指数退避)
 	dashColTick = 2 * time.Second  // Colab 本地隧道轮询
 	dashQuotaN  = 10               // 每 N 个 Kaggle tick 查一次配额(~10min)
+	dashRunsCap = 100              // run 历史软上限(超过丢最旧): dashboard_runs.json 与 /api/state 全量下发, 无限追加会无界膨胀
 )
 
 // ---------- 数据模型(/api/state 载荷, 前端按 原型/h3-dashboard.html 消费) ----------
@@ -369,12 +370,13 @@ func dashSaveBoardState(name, slug, jobsFile string, timeout int, jobs []map[str
 		os.MkdirAll(h3ctlDir(), 0o755)
 		os.WriteFile(filepath.Join(h3ctlDir(), "dashboard_state.json"), b, 0o644)
 	}
-	// runs 历史追加(按 slug 去重, 上限 10)
+	// runs 历史追加(软上限 dashRunsCap=100, 超过丢最旧 —— 历史页分页展示用,
+	// 上限防 dashboard_runs.json 随 gen 次数无界膨胀; 与看板侧 dashAssembleRuns 同一口径)
 	runs := dashRunsLoad()
 	runs = append(runs, dashRunMeta{Slug: slug, Name: name, PushedAt: pushedAt,
 		Timeout: timeout, Refs: len(refs), Total: len(jobs)})
-	if len(runs) > 10 {
-		runs = runs[len(runs)-10:]
+	if len(runs) > dashRunsCap {
+		runs = runs[len(runs)-dashRunsCap:]
 	}
 	if b, err := json.MarshalIndent(runs, "", "  "); err == nil {
 		os.WriteFile(filepath.Join(h3ctlDir(), "dashboard_runs.json"), b, 0o644)
@@ -481,6 +483,7 @@ func cmdDashboard(args []string) error {
 
 	target := fmt.Sprintf("http://127.0.0.1:%d", chosen)
 	startf(dashMod, "%s (Ctrl-C 停; 只读不改在途任务)", target)
+	infof(dashMod, "数据目录 %s (state/runs/cache/preview 固定于此, 与启动目录无关)", h3ctlDir())
 	if !*noOpen {
 		go dashOpenBrowser(target)
 	}
@@ -501,6 +504,11 @@ func dashRunFromState(st dashBoardState) kaggleRun {
 
 // dashAssembleRuns — runs 历史 + active → 阶段卡列表(老的冻结在前, active 收尾)
 func dashAssembleRuns(runs []dashRunMeta, active kaggleRun, superseded *kaggleRun) []kaggleRun {
+	// 软上限: 只保留最近 dashRunsCap 条, 超过丢最旧(runs 按 push 时间追加, 尾部最新)。
+	// 防 dashboard_runs.json 被外部塞大 / 长年累月后, /api/state 全量下发与前端历史页无界膨胀。
+	if len(runs) > dashRunsCap {
+		runs = runs[len(runs)-dashRunsCap:]
+	}
 	out := []kaggleRun{}
 	seenActive := false
 	for _, m := range runs {
@@ -580,6 +588,9 @@ func dashKagTry(args ...string) (string, error) {
 	if err != nil && strings.Contains(out, "429") {
 		return out, fmt.Errorf("429 限流")
 	}
+	if err != nil {
+		return out, fmt.Errorf("%v | %s", err, truncate([]byte(out)))
+	}
 	return out, err
 }
 
@@ -608,6 +619,17 @@ func dashKaggleLoop() {
 		runs := dash.kag.Runs
 		dash.mu.Unlock()
 		if len(runs) == 0 || runs[len(runs)-1].Slug == "" {
+			// 无在途任务: 重读 dashboard_state.json, 捕获看板启动后才推送的新 batch
+			// (实测坑: 只在启动时读一次, 先起看板后 gen 的 batch 永远不被盯, 12/01 EP07 重 roll 实测)
+			if st, ok := dashBoardStateLoad(); ok && st.Slug != "" {
+				// state 文件由 gen 在推送时写(status 空=尚未被别处接管), 组装为 active run
+				active := dashRunFromState(st)
+				dash.mu.Lock()
+				dash.kag.Runs = dashAssembleRuns(dashRunsLoad(), active, nil)
+				dash.mu.Unlock()
+				dash.event("kaggle", "acc", "发现新推送 batch", shortSlug(st.Slug)+" · "+strconv.Itoa(active.Total)+" 条")
+				continue // 下一轮(60s 后)开始正常轮询
+			}
 			continue // 无在途任务不打 API
 		}
 		activeSlug := runs[len(runs)-1].Slug
@@ -763,26 +785,31 @@ func dashKagglePoll(activeSlug string, quotaTick int) error {
 
 	// 4) batch_results.json(单文件下载; CLI 落盘名固定 batch_results.json, 拉回后归位为 per-run 名;
 	//    老版 CLI 会裹 <name>.zip, 两种都认)
+	// 实测坑(12/01): kernel 刚推送时产物 Dataset 只有 README, 该文件要等首条任务完成才出现 ——
+	// 下载失败属正常阶段, 跳过(留空 rows)而不是中断整轮轮询(否则连已成功的 status 都不落盘)
 	cacheDir := filepath.Join(h3ctlDir(), "dashboard_cache")
 	os.MkdirAll(cacheDir, 0o755)
 	brPath := filepath.Join(cacheDir, "batch_results_"+short+".json")
-	if _, err := os.Stat(brPath); err != nil || quotaTick%5 == 0 {
-		if _, dErr := dashKagTry("datasets", "download", outDS, "-f", "batch_results.json",
-			"-p", cacheDir, "--force"); dErr != nil {
-			return dErr
-		}
-		landed := filepath.Join(cacheDir, "batch_results.json")
-		if _, err := os.Stat(landed); err == nil {
-			if err := os.Rename(landed, brPath); err != nil {
-				return err
-			}
-		} else if _, ez := os.Stat(landed + ".zip"); ez == nil {
-			if uzErr := dashUnzipOne(landed+".zip", brPath); uzErr != nil {
-				return uzErr
-			}
-		} else if _, ez := os.Stat(brPath + ".zip"); ez == nil {
-			if uzErr := dashUnzipOne(brPath+".zip", brPath); uzErr != nil {
-				return uzErr
+	if _, has := files["batch_results.json"]; has {
+		if _, err := os.Stat(brPath); err != nil || quotaTick%5 == 0 {
+			if _, dErr := dashKagTry("datasets", "download", outDS, "-f", "batch_results.json",
+				"-p", cacheDir, "--force"); dErr != nil {
+				warnf(dashMod, "batch_results 下载失败(下轮重试): %v", dErr)
+			} else {
+				landed := filepath.Join(cacheDir, "batch_results.json")
+				if _, err := os.Stat(landed); err == nil {
+					if err := os.Rename(landed, brPath); err != nil {
+						return err
+					}
+				} else if _, ez := os.Stat(landed + ".zip"); ez == nil {
+					if uzErr := dashUnzipOne(landed+".zip", brPath); uzErr != nil {
+						return uzErr
+					}
+				} else if _, ez := os.Stat(brPath + ".zip"); ez == nil {
+					if uzErr := dashUnzipOne(brPath+".zip", brPath); uzErr != nil {
+						return uzErr
+					}
+				}
 			}
 		}
 	}

@@ -1,8 +1,8 @@
 # H3 · MiniMax H3 Colab 生产管线
 
-![version](https://img.shields.io/badge/version-0.2.0-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab-lightgrey)
+![version](https://img.shields.io/badge/version-0.2.1-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab-lightgrey)
 
-**v0.2.0**（2026-12-01）· 变更记录见 [docs/CHANGELOG.md](docs/CHANGELOG.md)
+**v0.2.1**（2026-12-02）· 变更记录见 [docs/CHANGELOG.md](docs/CHANGELOG.md)
 
 在 Google Colab（AI Pro 订阅，标准 A100 / 每月 CU 包）上部署开源的 MiniMax H3 视频/图像生成模型：
 **站点矩阵配置化启动、方案按需加载、视频三模式 ~100s/条、生图便宜档（L4/T4）~0.01-0.02 CU/条** 的生产管线。
