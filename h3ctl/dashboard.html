@@ -77,6 +77,19 @@ header {
 .dot.run { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); animation: pulse 1.8s ease-in-out infinite; }
 @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .45 } }
 
+.capbar { display: flex; gap: 8px; padding: 0 0 14px; flex-wrap: wrap; }
+.capbar button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--border);
+  border-radius: 999px; background: var(--surface); color: var(--muted); font-size: var(--t-sm);
+}
+.capbar button:hover:not(:disabled) { color: var(--fg); }
+.capbar button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-dim); }
+.capbar button:disabled { opacity: .45; cursor: not-allowed; }
+.capbar button.cap-copy { margin-left: auto; border-style: dashed; color: var(--dim); }
+.capbar button.cap-copy:hover { color: var(--fg); border-style: solid; }
+.cap-planned { margin: 0 0 16px; padding: 12px 16px; border: 1px dashed var(--border-strong); border-radius: var(--r); color: var(--muted); font-size: var(--t-sm); }
+.cap-planned b { color: var(--fg); font-weight: 550; }
+
 .clock { display: flex; align-items: baseline; gap: 10px; color: var(--muted); font-size: var(--t-sm); }
 .clock strong { color: var(--fg); font-weight: 550; font-size: 14px; }
 .sync { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); font-size: var(--t-xs); }
@@ -199,6 +212,17 @@ aside .h h2 { font-size: 12px; font-weight: 590; letter-spacing: .08em; text-tra
 .quota .track i { display: block; height: 100%; border-radius: 3px; min-width: 6px; }
 .quota .gpu i { background: var(--info); }
 .quota .refresh { color: var(--dim); font-size: var(--t-xs); margin-top: 8px; }
+.capstats { padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.capstats[hidden] { display: none; }
+.capstats .h2 { font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .1em; color: var(--dim); margin-bottom: 10px; }
+.capstats .row { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; font-size: var(--t-sm); border-bottom: 1px solid rgba(255,255,255,.04); }
+.capstats .row:last-child { border-bottom: 0; }
+.capstats .row .nm { color: var(--fg-2); }
+.capstats .row .nm.planned { color: var(--dim); }
+.capstats .row .cnt { font-family: var(--mono); font-size: var(--t-sm); color: var(--fg-2); }
+.capstats .row .cnt b { color: var(--ok); font-weight: 500; }
+.capstats .row .cnt i { color: var(--bad); font-style: normal; }
+.capstats .row .cnt em { color: var(--dim); font-style: normal; }
 
 .feed { flex: 1; overflow-y: auto; padding: 10px 18px 18px; }
 .side { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -232,6 +256,10 @@ aside .h h2 { font-size: 12px; font-weight: 590; letter-spacing: .08em; text-tra
 }
 .job .nm { font-weight: 590; }
 .job .nm small { display: block; color: var(--dim); font-size: var(--t-xs); font-weight: 450; margin-top: 1px; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-thumb { display: block; width: 44px; height: 44px; border-radius: var(--r-sm); overflow: hidden; background: var(--surface-2); }
+.job-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.job-thumb:hover { opacity: .8; }
+.job .prog .l span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job .mid { display: flex; gap: 14px; color: var(--muted); font-size: var(--t-sm); }
 .job .mid b { color: var(--fg-2); font-weight: 550; }
 .job .prog { display: grid; gap: 5px; }
@@ -349,6 +377,8 @@ body.hist aside { display: none; }
   <!-- ================= Kaggle pane ================= -->
   <section class="stage pane" id="pane-kaggle" role="tabpanel">
     <div class="hist-bar" id="hist-bar" hidden><a class="hist-link" id="hist-link" href="/history">历史 0 条 →</a></div>
+    <div class="capbar" id="k-caps" role="group" aria-label="Kaggle 能力筛选"></div>
+    <div class="cap-planned" id="k-planned" hidden></div>
     <div id="heroes"></div>
 
     <div id="k-sec" hidden>
@@ -372,10 +402,11 @@ body.hist aside { display: none; }
 
   <!-- ================= Colab pane ================= -->
   <section class="stage pane" id="pane-colab" role="tabpanel" hidden>
+    <div class="capbar" id="c-caps" role="group" aria-label="Colab 能力筛选"></div>
     <div id="c-sess"></div>
 
     <div id="c-sec" hidden>
-      <div class="sec-h"><h2>生成队列</h2><div class="legend"><span>2s 刷新 · 进度来自外壳实测</span></div></div>
+      <div class="sec-h"><h2>任务队列</h2><div class="legend"><span>2s 刷新 · 生图 / 生视频 / 超分</span></div></div>
       <div class="jobs" id="c-jobs" data-od-id="job-list"></div>
     </div>
 
@@ -411,11 +442,13 @@ body.hist aside { display: none; }
 
     <div class="side side-kaggle" id="side-k">
       <div class="quota" id="k-quota" hidden></div>
+      <div class="capstats" id="k-capstats" hidden></div>
       <div class="feed" id="feed-k" aria-live="polite"></div>
     </div>
 
     <div class="side side-colab" id="side-c" hidden>
       <div class="quota" id="c-quota" hidden></div>
+      <div class="capstats" id="c-capstats" hidden></div>
       <div class="feed" id="feed-c" aria-live="polite"></div>
     </div>
   </aside>
@@ -427,6 +460,65 @@ body.hist aside { display: none; }
 const tabs = [document.getElementById('tab-k'), document.getElementById('tab-c')];
 let tabIdx = 0;
 let histView = location.pathname === '/history';
+let capFilter = { kaggle: 'all', colab: 'all' };
+const CAP_LABEL = { video: '生视频', image: '生图', vsr: '视频超分' };
+// 能力 → 命令模板(只读: 只复制到剪贴板, 不发任何写操作)
+const CAP_CMD = {
+  kaggle: {
+    video: 'h3ctl kaggle gen --name demo --prompt-file prompt.txt --resolution 480p --aspect 9:16',
+  },
+  colab: {
+    video: 'h3ctl gen --mode t2v --prompt "an orange cat running through snow" --seed 42 --name demo',
+    image: 'h3ctl gen --mode t2i --prompt "a red panda, studio light" --seed 42 --name demo',
+    vsr: 'h3ctl upscale --input input.mp4 --resolution 1080',
+  },
+};
+function copyText(text, btn) {
+  const done = () => { const old = btn.textContent; btn.textContent = '✓ 已复制'; setTimeout(() => { btn.textContent = old; }, 1500); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallback());
+  } else fallback();
+  function fallback() {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'absolute'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) { btn.textContent = '复制失败'; setTimeout(() => { btn.textContent = '复制命令'; }, 1500); }
+    document.body.removeChild(ta);
+  }
+}
+function renderCapabilities() {
+  const caps = (STATE && STATE.capabilities) || [];
+  for (const platform of ['kaggle', 'colab']) {
+    const box = $(platform === 'kaggle' ? 'k-caps' : 'c-caps');
+    if (!box) continue;
+    const items = caps.filter(c => c.platform === platform);
+    const html = [{ capability: 'all', label: '全部', status: 'ready' }]
+      .concat(items)
+      .map(c => `<button data-cap="${esc(c.capability)}" data-status="${esc(c.status)}" aria-pressed="${capFilter[platform] === c.capability}" ${c.status === 'planned' ? 'disabled title="规划中, 暂无可用命令"' : ''}>${esc(c.label)}${c.status === 'planned' ? ' · 规划中' : ''}</button>`)
+      .join('');
+    // keyed 复用会丢事件绑定, 这里只在签名变化时重建
+    if (box.dataset.sig !== html) {
+      box.dataset.sig = html;
+      box.innerHTML = html;
+      box.querySelectorAll('button:not(:disabled)').forEach(b => b.addEventListener('click', () => {
+        capFilter[platform] = b.dataset.cap;
+        renderCapabilities();
+        if (platform === 'kaggle') renderKaggle(STATE.kaggle);
+        else renderColab(STATE.colab);
+      }));
+      const cp = document.createElement('button');
+      cp.className = 'cap-copy'; cp.type = 'button'; cp.textContent = '复制命令';
+      cp.title = '复制当前选中能力的 h3ctl 命令(只读, 不执行)';
+      cp.addEventListener('click', () => {
+        const cap = capFilter[platform] === 'all' ? Object.keys(CAP_CMD[platform])[0] : capFilter[platform];
+        const cmd = (CAP_CMD[platform] || {})[cap] || '';
+        if (cmd) copyText(cmd, cp);
+        else { cp.textContent = '能力未开通'; setTimeout(() => { cp.textContent = '复制命令'; }, 1500); }
+      });
+      box.appendChild(cp);
+    }
+  }
+}
 tabs.forEach((t, i) => t.addEventListener('click', () => { if (histView) go('/'); setTab(i); }));
 function setTab(i) {
   tabIdx = i;
@@ -483,10 +575,11 @@ function keyedRender(container, items) {
   container.appendChild(frag);
 }
 
-/* 预览帧: jpg 缩略, 点开同名 mp4; 404 → 骨架占位, 每 15s 静默重试 */
-function pvImg(rel, name) {
+/* 预览: 静帧(生图)直出 / 视频抽帧(点开同名 mp4); 404 → 骨架占位, 每 15s 静默重试 */
+function pvImg(rel, name, kind) {
   if (!rel) return '';
-  return `<img src="/preview/${encodeURI(rel)}" alt="${esc(name)} 中段预览帧" data-pv="1" onerror="pvFail(this)" onload="pvOk(this)">`;
+  const alt = kind === 'image' ? `${name} 生成图` : `${name} 中段预览帧`;
+  return `<img src="/preview/${encodeURI(rel)}" alt="${esc(alt)}" data-pv="1" onerror="pvFail(this)" onload="pvOk(this)">`;
 }
 window.pvFail = img => {
   img.style.display = 'none';
@@ -495,7 +588,8 @@ window.pvFail = img => {
   if (th && !th.querySelector('.ph')) {
     const ph = document.createElement('span');
     ph.className = 'ph';
-    ph.innerHTML = CLOCK_SVG + esc(img.alt.replace(' 中段预览帧', ''));
+    const label = img.alt.replace(/ (中段预览帧|生成图)$/, '');
+    ph.innerHTML = CLOCK_SVG + esc(label);
     th.insertBefore(ph, th.firstChild);
   }
   if (th) th.classList.add('skel');
@@ -540,6 +634,11 @@ function renderKaggle(k) {
   // 全部冻结/无 active → 空态引导, 历史去 /history 分页页看
   let active = null;
   for (let i = all.length - 1; i >= 0; i--) if (!all[i].frozen) { active = all[i]; break; }
+  const cap = capFilter.kaggle;
+  const planned = cap !== 'all' && ((STATE.capabilities || []).find(c => c.platform === 'kaggle' && c.capability === cap) || {}).status === 'planned';
+  $('k-planned').hidden = !planned;
+  if (planned) $('k-planned').innerHTML = `<b>${esc(CAP_LABEL[cap] || cap)}：规划中</b><br>当前 Kaggle T4×2 线仅支持生视频；该能力尚未实现，详见 docs/CAPABILITIES.md。`;
+  if (cap !== 'all' && !planned) active = null; // Kaggle 现有任务均为生视频
   $('k-empty').hidden = !!active;
   $('k-sec').hidden = !active;
   $('hist-bar').hidden = all.length === 0;
@@ -660,7 +759,7 @@ function renderColab(list) {
     const opened = v.started ? `已开 <b class="num">${hum((Date.now() - new Date(v.started).getTime()) / 1000)}</b>` : '';
     const html = `
       <div>
-        <div class="id"><span class="dot ${dot}"></span>会话 <span class="mono">${esc(v.session)}</span> ${phaseBadge}</div>
+        <div class="id"><span class="dot ${dot}"></span>会话 <span class="mono">${esc(v.session)}</span> ${v.capability ? `<span class="badge info">${esc(CAP_LABEL[v.capability] || v.capability)}</span>` : ''} ${phaseBadge}</div>
         <div class="meta">
           ${v.tunnel_up ? `<span>隧道 <b class="num">UP :${v.port}</b></span>` : '<span>隧道 <b>DOWN</b></span><span class="num" style="color:var(--dim)">h3ctl up &lt;档案&gt; &lt;会话&gt;</span>'}
           ${v.weights ? `<span>权重 <b>${esc(v.weights)}</b></span>` : ''}
@@ -674,13 +773,21 @@ function renderColab(list) {
 
   // 生成队列(全部活会话的 job 合并; 离线会话不渲染)
   const jobs = [];
-  for (const v of views) if (v.tunnel_up) for (const j of (v.jobs || [])) jobs.push({ v, j });
+  for (const v of views) if (v.tunnel_up) for (const j of (v.jobs || [])) {
+    if (capFilter.colab !== 'all' && j.capability !== capFilter.colab) continue;
+    jobs.push({ v, j });
+  }
   $('c-sec').hidden = jobs.length === 0;
   keyedRender($('c-jobs'), jobs.map(({ v, j }) => colRow(v.session, j)));
   updateDots();
 }
 function colRow(sess, j) {
-  const small = [j.mode, j.width && j.height ? `${j.width}×${j.height}` : '', j.prompt].filter(Boolean).join(' · ');
+  const cap = j.capability || 'video';
+  const isImage = cap === 'image', isVsr = cap === 'vsr';
+  const res = j.width && j.height ? `${j.width}×${j.height}` : '';
+  const small = [CAP_LABEL[cap] || cap, j.mode, j.prompt].filter(Boolean).join(' · ');
+  // 左列: 生图/超分完成后显示缩略图(点开看原图/片), 其余显示环形进度
+  let lead = '';
   let l1, l2, off, doneStroke = '';
   if (j.state === 'running') {
     l1 = '运行中'; l2 = `${Math.round(j.pct)}% · ${Math.round(j.elapsed_s)}s`;
@@ -688,18 +795,36 @@ function colRow(sess, j) {
   } else if (j.state === 'queued') {
     l1 = '排队'; l2 = '—'; off = RING_C;
   } else if (j.state === 'done') {
-    l1 = `完成 · ${j.frames || '?'}f`; l2 = `${Math.round(j.elapsed_s)}s${j.size_b ? ' · ' + mb(j.size_b) : ''}`;
+    l2 = `${Math.round(j.elapsed_s)}s${j.size_b ? ' · ' + mb(j.size_b) : ''}`;
     off = 0; doneStroke = ' style="stroke:#5fc992"';
+    if (isVsr) {
+      l1 = j.src_width && j.src_height && res
+        ? `${j.src_width}×${j.src_height} → ${res}`
+        : (res ? `超分至 ${res}` : '超分完成');
+      l2 = `音轨已回混 · ${esc(l2)}`;
+    } else if (isImage) {
+      l1 = res ? `生图 ${res} · 1 张` : '生图完成 · 1 张';
+    } else {
+      l1 = `完成 · ${j.frames || '?'}f`;
+    }
+    if ((isImage || isVsr) && j.preview) {
+      const href = j.mp4 ? `/preview?f=${encodeURIComponent(j.mp4)}` : `/preview/${encodeURI(j.preview)}`;
+      const tip = isImage ? '点开看生成图' : '点开审片';
+      lead = `<a class="job-thumb" href="${href}" target="_blank" rel="noreferrer" title="${tip}">${pvImg(j.preview, j.name, isImage ? 'image' : 'video')}</a>`;
+    }
   } else if (j.state === 'failed') {
     l1 = '失败'; l2 = clip(j.error, 18); off = RING_C;
   } else { // cancelled
     l1 = '已取消'; l2 = Math.round(j.elapsed_s) + 's'; off = RING_C;
   }
-  const html = `<svg class="ring" viewBox="0 0 54 54" aria-hidden="true" style="width:44px;height:44px"><circle class="bgc" cx="27" cy="27" r="23"/><circle class="fgc" cx="27" cy="27" r="23" stroke-dasharray="${RING_C}" stroke-dashoffset="${(off == null ? RING_C : off).toFixed(1)}"${doneStroke}/></svg>
+  if (!lead) {
+    lead = `<svg class="ring" viewBox="0 0 54 54" aria-hidden="true" style="width:44px;height:44px"><circle class="bgc" cx="27" cy="27" r="23"/><circle class="fgc" cx="27" cy="27" r="23" stroke-dasharray="${RING_C}" stroke-dashoffset="${(off == null ? RING_C : off).toFixed(1)}"${doneStroke}/></svg>`;
+  }
+  const html = `${lead}
     <div class="nm">${esc(j.name)} <small>${esc(small)}</small></div>
     <div class="prog"><div class="l"><span>${l1}</span><span class="num">${esc(l2)}</span></div>
     <div class="track"><i style="width:${j.state === 'running' ? Math.min(100, j.pct) : (j.state === 'done' ? 100 : 0)}%"></i></div></div>`;
-  return { key: sess + ':' + j.id, sig: JSON.stringify([j.state, j.pct, j.size_b, j.elapsed_s, j.error, small]), cls: 'job ' + j.state, html };
+  return { key: sess + ':' + j.id, sig: JSON.stringify([j.state, j.pct, j.size_b, j.elapsed_s, j.error, small, j.preview, j.src_width, j.src_height, res]), cls: 'job ' + j.state, html };
 }
 function clip(s, n) { s = String(s || ''); return s.length <= n ? s : s.slice(0, n) + '…'; }
 
@@ -810,9 +935,42 @@ function renderSides(k, colab) {
   } else {
     cEl.hidden = true;
   }
+  // 按能力的产出计数(数据全来自 /api/state, 无新端点)
+  renderCapStats('k-capstats', 'kaggle', k, colab);
+  renderCapStats('c-capstats', 'colab', k, colab);
   // 事件流(按侧过滤)
   renderFeed('feed-k', 'kaggle');
   renderFeed('feed-c', 'colab');
+}
+
+/* 能力产出: 按平台×能力聚合 done/failed, 规划中的能力显示占位不造数据 */
+function renderCapStats(elId, platform, k, colab) {
+  const el = $(elId);
+  if (!el) return;
+  const caps = ((STATE && STATE.capabilities) || []).filter(c => c.platform === platform);
+  if (!caps.length) { el.hidden = true; return; }
+  const counts = {};
+  for (const c of caps) counts[c.capability] = { done: 0, failed: 0 };
+  const bump = (cap, state) => {
+    if (!counts[cap]) return;
+    if (state === 'done') counts[cap].done++;
+    else if (state === 'failed') counts[cap].failed++;
+  };
+  if (platform === 'kaggle') {
+    for (const r of ((k && k.runs) || [])) for (const j of (r.jobs || [])) bump(j.capability || 'video', j.state);
+  } else {
+    for (const v of (colab || [])) for (const j of (v.jobs || [])) bump(j.capability || 'video', j.state);
+  }
+  const rows = caps.map(c => {
+    const n = counts[c.capability] || { done: 0, failed: 0 };
+    const cnt = n.done || n.failed
+      ? `<span class="cnt"><b>${n.done}</b> 完成${n.failed ? ` · <i>${n.failed}</i> 失败` : ''}</span>`
+      : `<span class="cnt"><em>${c.status === 'planned' ? '规划中' : '—'}</em></span>`;
+    return `<div class="row"><span class="nm${c.status === 'planned' ? ' planned' : ''}">${esc(c.label)}${c.status === 'planned' ? ' · 未开通' : ''}</span>${cnt}</div>`;
+  }).join('');
+  const html = `<div class="h2">能力产出 · ${platform === 'kaggle' ? 'Kaggle' : 'Colab'}</div>${rows}`;
+  if (el.dataset.sig !== html) { el.dataset.sig = html; el.innerHTML = html; }
+  el.hidden = false;
 }
 
 let evKeys = new Set();
@@ -861,6 +1019,7 @@ let STATE = {};
 function poll() {
   fetch('/api/state').then(r => { if (!r.ok) throw 0; return r.json(); }).then(s => {
     STATE = s;
+    renderCapabilities();
     renderKaggle(s.kaggle);
     renderColab(s.colab);
     renderSides(s.kaggle, s.colab);

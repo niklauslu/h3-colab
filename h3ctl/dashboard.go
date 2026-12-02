@@ -66,8 +66,17 @@ type dashEvent struct {
 	Sub  string `json:"sub"`  // 小字副行
 }
 
+type dashCapability struct {
+	Platform   string `json:"platform"`   // kaggle | colab
+	Capability string `json:"capability"` // video | image | vsr
+	Status     string `json:"status"`     // ready | planned
+	Label      string `json:"label"`
+	Note       string `json:"note"`
+}
+
 type dashJob struct {
 	Name       string  `json:"name"`
+	Capability string  `json:"capability"` // 能力维度: Kaggle 线恒为 video
 	Seed       int64   `json:"seed"`
 	Duration   string  `json:"duration"`
 	Resolution string  `json:"resolution"`
@@ -125,26 +134,30 @@ type kaggleView struct {
 }
 
 type colabJob struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	Mode     string  `json:"mode"`
-	State    string  `json:"state"`
-	Seed     int64   `json:"seed"`
-	Seconds  float64 `json:"seconds"`
-	Width    int     `json:"width"`
-	Height   int     `json:"height"`
-	Prompt   string  `json:"prompt"` // 前 40 字摘要
-	Pct      float64 `json:"pct"`
-	ElapsedS float64 `json:"elapsed_s"`
-	Frames   int     `json:"frames"`
-	SizeB    int64   `json:"size_b"`
-	Error    string  `json:"error"`
-	Preview  string  `json:"preview"`
-	Mp4      string  `json:"mp4"`
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	Mode       string  `json:"mode"`
+	Capability string  `json:"capability"` // video | image | vsr (由 mode 推导)
+	State      string  `json:"state"`
+	Seed       int64   `json:"seed"`
+	Seconds    float64 `json:"seconds"`
+	Width      int     `json:"width"`
+	Height     int     `json:"height"`
+	SrcWidth   int     `json:"src_width"`  // 超分源片宽(0=非超分/未知)
+	SrcHeight  int     `json:"src_height"` // 超分源片高
+	Prompt     string  `json:"prompt"` // 前 40 字摘要
+	Pct        float64 `json:"pct"`
+	ElapsedS   float64 `json:"elapsed_s"`
+	Frames     int     `json:"frames"`
+	SizeB      int64   `json:"size_b"`
+	Error      string  `json:"error"`
+	Preview    string  `json:"preview"`
+	Mp4        string  `json:"mp4"`
 }
 
 type colabView struct {
 	Session     string     `json:"session"`
+	Capability  string     `json:"capability"` // 会话内最近任务的能力, 无任务时为空
 	Port        int        `json:"port"`
 	TunnelUp    bool       `json:"tunnel_up"`
 	Phase       string     `json:"phase"`
@@ -163,6 +176,7 @@ type colabView struct {
 type dashState struct {
 	mu        sync.Mutex
 	port      int
+	caps      []dashCapability // 平台×能力目录(只读, 启动时初始化)
 	kag       kaggleView
 	colab     []colabView
 	events    []dashEvent // 新的在前, 上限 50
@@ -171,6 +185,19 @@ type dashState struct {
 }
 
 var dash = &dashState{}
+
+// dashCapabilityOfMode — 从外壳 mode 推导能力维度(唯一可靠信号, 不依赖档案名)。
+func dashCapabilityOfMode(mode string) string {
+	switch mode {
+	case "t2v", "i2v", "fl2v", "ref2v":
+		return "video"
+	case "t2i", "edit":
+		return "image"
+	case "upscale":
+		return "vsr"
+	}
+	return ""
+}
 
 // ---------- 预览帧缓存 ----------
 
@@ -187,9 +214,10 @@ var (
 type previewReq struct {
 	Key   string // 注册 key(kaggle:<slug>:<name> / colab:<session>:<jobid>)
 	Mp4   string // 本地缓存 mp4 落点(绝对)
-	Jpg   string // 抽帧输出(绝对)
+	Jpg   string // 抽帧输出(绝对); Still 模式下为静帧落点(扩展名随源图, 可为 .png/.jpg/.webp)
 	DurS  float64
-	Pull  func() error // mp4 不在缓存时拉源(闭包)
+	Pull  func() error // 源不在缓存时拉源(闭包): 视频写 Mp4, Still 模式写 Jpg
+	Still bool         // true=生图静帧直出, 跳过 ffmpeg 抽帧
 	Label string       // 日志用
 }
 
@@ -231,6 +259,20 @@ func dashPreviewWorker() {
 	}
 	for req := range previewCh {
 		if _, err := os.Stat(req.Jpg); err == nil { // 已有缓存直接注册(重启免重拉)
+			dashRegisterPreview(req.Key, dashRelPreview(req.Jpg))
+			continue
+		}
+		if req.Still { // 生成图: 直接落盘即可, 无需 ffmpeg(可能未安装)
+			os.MkdirAll(filepath.Dir(req.Jpg), 0o755)
+			if err := req.Pull(); err != nil {
+				warnf(dashMod, "预览图拉取失败 %s: %v", req.Label, err)
+				previewMu.Lock()
+				previewFailAt[req.Key] = time.Now()
+				delete(previewQueued, req.Key)
+				previewMu.Unlock()
+				continue
+			}
+			okf(dashMod, "预览图就绪: %s", req.Label)
 			dashRegisterPreview(req.Key, dashRelPreview(req.Jpg))
 			continue
 		}
@@ -385,8 +427,8 @@ func dashSaveBoardState(name, slug, jobsFile string, timeout int, jobs []map[str
 
 func dashJobFromMap(j map[string]any) dashJob {
 	dur, _ := j["duration"].(string)
-	d := dashJob{Name: fstr(j, "name"), Duration: dur, Resolution: fstr(j, "resolution"),
-		Aspect: fstr(j, "aspect"), State: "queued"}
+	d := dashJob{Name: fstr(j, "name"), Capability: "video", Duration: dur,
+		Resolution: fstr(j, "resolution"), Aspect: fstr(j, "aspect"), State: "queued"}
 	if f, ok := j["frames"].(float64); ok && f > 0 {
 		d.Frames = int(f)
 	} else if dur != "" {
@@ -430,6 +472,16 @@ func cmdDashboard(args []string) error {
 		return err
 	}
 	os.MkdirAll(previewRoot(), 0o755)
+
+	// 能力目录: 与 docs/CAPABILITIES.md 同步。Kaggle 生图/超分只是规划, 不造数据。
+	dash.caps = []dashCapability{
+		{"colab", "video", "ready", "生视频", "h3pika / h3turbo / h3omni"},
+		{"colab", "image", "ready", "生图", "zimage / qwen21t / h3image"},
+		{"colab", "vsr", "ready", "视频超分", "vsr 档案 · h3ctl upscale"},
+		{"kaggle", "video", "ready", "生视频", "T4×2 H3 批处理线"},
+		{"kaggle", "image", "planned", "生图", "规划中 · docs/TODO.md"},
+		{"kaggle", "vsr", "planned", "视频超分", "未评估 · docs/TODO.md"},
+	}
 
 	dash.mu.Lock()
 	if *slug != "" {
@@ -1249,7 +1301,8 @@ func dashColabPoll(v *colabView) {
 			}
 			cj := colabJob{
 				ID: id, Name: fstr(jmap, "name"), Mode: fstr(jmap, "mode"),
-				State: fstr(jmap, "state"), Error: fstr(jmap, "error"),
+				Capability: dashCapabilityOfMode(fstr(jmap, "mode")),
+				State:      fstr(jmap, "state"), Error: fstr(jmap, "error"),
 			}
 			if cj.Name == "" {
 				cj.Name = id
@@ -1257,22 +1310,35 @@ func dashColabPoll(v *colabView) {
 			cj.Seed = int64(fnum(jmap["seed"]))
 			cj.Seconds = fnum(jmap["seconds"])
 			cj.Width, cj.Height = int(fnum(jmap["width"])), int(fnum(jmap["height"]))
+			cj.SrcWidth, cj.SrcHeight = int(fnum(jmap["src_width"])), int(fnum(jmap["src_height"]))
 			cj.ElapsedS = fnum(jmap["elapsed_s"])
 			if p, ok := jmap["progress"].(map[string]any); ok {
 				cj.Pct = fnum(p["pct_est"])
 			}
-			cj.Frames = colabFramesFor(cj.Seconds)
+			// 帧数只对视频生成有意义: 生图按张、超分按输入视频, 都不套视频帧格点。
+			switch cj.Capability {
+			case "video":
+				cj.Frames = colabFramesFor(cj.Seconds)
+			default: // image / vsr
+				cj.Frames = 0
+			}
 			cj.Prompt = clipRunes(fstr(jmap, "prompt"), 40)
 			if cj.State == "done" {
 				if arr, ok := jmap["outputs"].([]any); ok && len(arr) > 0 {
-					if o, ok := arr[0].(map[string]any); ok && strings.HasSuffix(fstr(o, "filename"), ".mp4") {
+					if o, ok := arr[0].(map[string]any); ok {
+						fname := fstr(o, "filename")
 						key := "colab:" + v.Session + ":" + cj.ID
 						if reg := dashPreviewLookup(key); reg != "" {
 							cj.Preview = reg
-							cj.Mp4 = strings.TrimSuffix(reg, ".jpg") + ".mp4"
-						} else {
+							if cj.Capability != "image" { // 静帧预览无 mp4 本体
+								cj.Mp4 = strings.TrimSuffix(reg, ".jpg") + ".mp4"
+							}
+						} else if cj.Capability == "image" && dashStillImage(fname) {
+							dashEnqueueColabStill(v.Session, v.Port, cj,
+								fname, fstr(o, "subfolder"), fstr(o, "type"))
+						} else if strings.HasSuffix(fname, ".mp4") {
 							dashEnqueueColabPreview(v.Session, v.Port, cj,
-								fstr(o, "filename"), fstr(o, "subfolder"), fstr(o, "type"))
+								fname, fstr(o, "subfolder"), fstr(o, "type"))
 						}
 					}
 				}
@@ -1284,13 +1350,26 @@ func dashColabPoll(v *colabView) {
 			}
 			// diff 事件(首见静默)
 			if prev, seen := wv.jobs[cj.ID]; seen && prev != cj.State {
+				action := "生成"
+				if cj.Capability == "vsr" {
+					action = "超分"
+				} else if cj.Capability == "image" {
+					action = "生图"
+				}
 				switch cj.State {
 				case "running":
-					dash.event("colab", "acc", cj.Name+" 开始生成",
+					dash.event("colab", "acc", cj.Name+" 开始"+action,
 						strings.TrimSpace(cj.Mode+" · "+clipRunes(cj.Prompt, 24)))
 				case "done":
-					dash.event("colab", "ok", cj.Name+" 完成 · "+dashHum(cj.ElapsedS),
-						fmt.Sprintf("%dx%d · %df", cj.Width, cj.Height, cj.Frames))
+					detail := fmt.Sprintf("%dx%d · %df", cj.Width, cj.Height, cj.Frames)
+					switch cj.Capability {
+					case "vsr":
+						detail = fmt.Sprintf("%dx%d → %dx%d · 音轨已回混",
+							cj.SrcWidth, cj.SrcHeight, cj.Width, cj.Height)
+					case "image":
+						detail = fmt.Sprintf("%dx%d · 1 张", cj.Width, cj.Height)
+					}
+					dash.event("colab", "ok", cj.Name+" "+action+"完成 · "+dashHum(cj.ElapsedS), detail)
 				case "failed":
 					dash.event("colab", "bad", cj.Name+" 失败", clipRunes(cj.Error, 30))
 				case "cancelled":
@@ -1305,6 +1384,9 @@ func dashColabPoll(v *colabView) {
 	sort.Slice(v.Jobs, func(i, k int) bool { return v.Jobs[i].ID < v.Jobs[k].ID })
 	if v.Jobs == nil {
 		v.Jobs = []colabJob{}
+	}
+	if len(v.Jobs) > 0 && v.Jobs[len(v.Jobs)-1].Capability != "" {
+		v.Capability = v.Jobs[len(v.Jobs)-1].Capability
 	}
 	v.UpdatedAt = time.Now().Format("15:04:05")
 }
@@ -1333,6 +1415,38 @@ func clipRunes(s string, n int) string {
 		return string(r)
 	}
 	return string(r[:n]) + "…"
+}
+
+// dashStillImage — 判断是否生图静帧产物(与视频抽帧链路区分)
+func dashStillImage(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp"
+}
+
+// dashEnqueueColabStill — /files 拉生成图 → 直接落盘作缩略图(不抽帧, 不依赖 ffmpeg)
+func dashEnqueueColabStill(session string, port int, cj colabJob, fname, subfolder, ftype string) {
+	dir := filepath.Join(previewRoot(), "colab-"+session)
+	base := strings.TrimSuffix(fname, filepath.Ext(fname))
+	img := filepath.Join(dir, fmt.Sprintf("%s_%s%s", cj.Name, base, filepath.Ext(fname)))
+	qs := url.Values{}
+	qs.Set("job_id", cj.ID)
+	qs.Set("name", fname)
+	qs.Set("subfolder", subfolder)
+	qs.Set("type", ftype)
+	dashEnqueuePreview(previewReq{
+		Key: "colab:" + session + ":" + cj.ID, Jpg: img, Still: true,
+		Label: fmt.Sprintf("colab %s %s 生图", session, cj.Name),
+		Pull: func() error {
+			code, blob, err := httpReq("GET", "/files?"+qs.Encode(), port, nil, "", 10*time.Minute)
+			if err != nil {
+				return err
+			}
+			if code != 200 || len(blob) < 1024 {
+				return fmt.Errorf("下载失败(%d): %s", code, truncate(blob))
+			}
+			return os.WriteFile(img, blob, 0o644)
+		},
+	})
 }
 
 // dashEnqueueColabPreview — /files 拉 mp4 → 抽帧
@@ -1385,13 +1499,14 @@ func dashHandleIndex(w http.ResponseWriter, _ *http.Request) {
 func dashHandleState(w http.ResponseWriter, _ *http.Request) {
 	dash.mu.Lock()
 	payload := map[string]any{
-		"now":     time.Now().Format("15:04:05"),
-		"ts":      dash.ts,
-		"version": version,
-		"port":    dash.port,
-		"kaggle":  dash.kag,
-		"colab":   dash.colab,
-		"events":  dash.events,
+		"now":          time.Now().Format("15:04:05"),
+		"ts":           dash.ts,
+		"version":      version,
+		"port":         dash.port,
+		"kaggle":       dash.kag,
+		"colab":        dash.colab,
+		"capabilities": dash.caps,
+		"events":       dash.events,
 	}
 	b, err := json.Marshal(payload)
 	dash.mu.Unlock()

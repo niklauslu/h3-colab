@@ -120,6 +120,7 @@ func uploadBootstrap(session, proj string, profile string) error {
 		{proj + "/colab/bootstrap_h3.py", "/content/h3/bootstrap_h3.py"},
 		{proj + "/colab/server_h3.py", "/content/h3/server_h3.py"},
 		{proj + "/colab/h3api.py", "/content/h3/h3api.py"},
+		{proj + "/colab/vsr_engine.py", "/content/h3/vsr_engine.py"},
 	}
 	for _, f := range files {
 		if _, err := os.Stat(f[0]); err == nil {

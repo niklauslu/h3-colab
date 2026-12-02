@@ -4,6 +4,28 @@
 > agent 日常一句话指令模板见 [`agent-manual.md`](agent-manual.md)；Kaggle 线详见 [`../../kaggle/README.md`](../../kaggle/README.md)。
 > 最后更新：2026-12-02 · 对应 h3ctl v0.2.1
 
+## 视频超分（VSR · h3ctl upscale）
+
+```bash
+# L4/A100 生产档: 3B FP8, 短边 1080, batch 17, 自动回混音轨
+h3ctl upscale --input outputs/EP02_480p/clip.mp4 --session vsr --resolution 1080
+
+# 批量目录(逐条提交、逐条下载)
+h3ctl upscale --input outputs/EP02_480p/ --session vsr
+
+# T4 兼容档(仅当 L4/A100 分配不到; 慢数十分钟/条)
+h3ctl upscale --input clip.mp4 --machine T4 --resolution 896 --batch-size 5 \
+  --tiled --blocks 16 --tile-size 512 --tile-overlap 64 --chunk-size 25 \
+  --model seedvr2_ema_3b-Q4_K_M.gguf
+
+# 只看计划 / 不要音轨
+h3ctl upscale --input clip.mp4 --dry-run
+h3ctl upscale --input clip.mp4 --no-audio
+```
+
+`--resolution` 是短边像素：768×448 → `1080` 得 1851×1080；`896` 才是 2×。
+输出落 `outputs/<name>_<时间戳>/`，已自动回混原音轨。详细参数与排查见 `h3-vsr` skill。
+
 ## 视频三模式（Colab A100）
 
 ```bash

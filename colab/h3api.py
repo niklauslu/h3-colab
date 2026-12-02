@@ -46,12 +46,17 @@ from urllib.parse import parse_qs, urlparse
 
 ROOT = os.environ.get("H3_ROOT", "/content/h3")
 CUI_INPUT = os.environ.get("H3_CUI_INPUT", "/content/ComfyUI/input")
+CUI_OUTPUT = os.environ.get("H3_CUI_OUTPUT", "/content/ComfyUI/output")
 COMFY = os.environ.get("H3_COMFY", "http://127.0.0.1:8189")
 DRYRUN = os.environ.get("H3_DRYRUN") == "1"
 os.makedirs(ROOT, exist_ok=True)
 SERVER_LOG = f"{ROOT}/h3api.log"
 SESSION_JSON = f"{ROOT}/session.json"
 WF_DIR = f"{ROOT}/workflows"
+# VSR 独立引擎(非 ComfyUI 节点): 产物仍落 ComfyUI/output, 复用 /result + /files 契约
+VSR_WORK = f"{ROOT}/vsr_work"
+VSR_MODELS = os.environ.get("H3_VSR_MODELS", "/content/models/vsr")
+VSR_ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsr_engine.py")
 
 CFG = {"port": 8188, "auth_token": "", "fps": 24, "seconds": 5}
 try:
@@ -310,9 +315,10 @@ def _weights_info():
     for base, _d, names in os.walk(models_dir):
         for n in names:
             p = os.path.join(base, n)
-            if os.path.isfile(p) and (n.endswith(".safetensors") or n.endswith(".json")):
+            if os.path.isfile(p) and (n.endswith(".safetensors") or n.endswith(".gguf")
+                                      or n.endswith(".json")):
                 files.append(n)
-                if n.endswith(".safetensors"):
+                if n.endswith((".safetensors", ".gguf")):
                     total += os.path.getsize(p)
     return {"done": sorted(files)[:40], "bytes": total}
 
@@ -409,8 +415,158 @@ def new_job_id():
     return f"j{JOB_SEQ[0]:04d}-{time.strftime('%H%M%S')}"
 
 
+def _read_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _vsr_options(spec):
+    """把契约层的 vsr 参数收敛成引擎参数(节点寻址仍封闭在壳内)。"""
+    o = spec.get("vsr") or {}
+    if not isinstance(o, dict):
+        o = {}
+    return {
+        "resolution": str(o.get("resolution") or 1080),
+        "batch_size": str(o.get("batch_size") or 17),
+        "dit_model": str(o.get("dit_model") or "seedvr2_ema_3b_fp8_e4m3fn.safetensors"),
+        "color": str(o.get("color") or "wavelet"),
+        "attention": str(o.get("attention") or "sdpa"),
+        "blocks": int(o.get("blocks") or 0),
+        "tile_size": int(o.get("tile_size") or 1024),
+        "tile_overlap": int(o.get("tile_overlap") or 128),
+        "chunk_size": int(o.get("chunk_size") or 0),
+        "temporal_overlap": int(o.get("temporal_overlap") or 3),
+        "uniform_batch": bool(o.get("uniform_batch")),
+        "tiled": bool(o.get("tiled")),
+        "skip_audio": bool(o.get("skip_audio")),
+    }
+
+
+def submit_upscale(spec):
+    """VSR 任务: 独立引擎后台跑, 不经过 ComfyUI /prompt。产物注册进 ComfyUI/output。"""
+    refs = spec.get("references") or []
+    if not refs:
+        raise ValueError("upscale 需要一个输入视频(--input)")
+    video = os.path.basename(refs[0]["path"])
+    jid = new_job_id()
+    name = re.sub(r"[^\w\-.]+", "_", (spec.get("name") or jid).strip())
+    subfolder = f"H3/{name}"
+    filename = f"{name}.mp4"
+    output = os.path.join(CUI_OUTPUT, subfolder, filename)
+    workdir = os.path.join(VSR_WORK, jid)
+
+    job = {"id": jid, "mode": "upscale", "prompt": "", "seed": int(spec.get("seed", 42)),
+           "seconds": None, "width": None, "height": None, "name": name,
+           "state": "running", "submitted_at": now_iso(), "started_at": now_iso(),
+           "finished_at": None, "elapsed_s": None, "progress": {"stage": "start", "pct_est": 0},
+           "error": None, "outputs": [], "prompt_id": f"vsr-{jid}",
+           "cancel_requested": False}
+    job["_vsr"] = {"workdir": workdir, "output": output,
+                   "subfolder": subfolder, "filename": filename}
+    os.makedirs(workdir, exist_ok=True)
+
+    # 源分辨率(看板 before→after 用): 探测失败留 0, 不阻断提交
+    src_w = src_h = None
+    try:
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height", "-of", "csv=p=0",
+             os.path.join(CUI_INPUT, video)],
+            capture_output=True, text=True, timeout=20)
+        if probe.returncode == 0:
+            parts = probe.stdout.strip().split(",")
+            if len(parts) >= 2:
+                src_w, src_h = int(parts[0]), int(parts[1])
+    except Exception:  # noqa: BLE001
+        pass
+
+    opts = _vsr_options(spec)
+    job["src_width"] = src_w or 0
+    job["src_height"] = src_h or 0
+    cmd = [
+        sys.executable, VSR_ENGINE,
+        "--video", video, "--output", output,
+        "--subfolder", subfolder, "--filename", filename,
+        "--workdir", workdir, "--model-dir", VSR_MODELS,
+        "--resolution", opts["resolution"], "--batch-size", opts["batch_size"],
+        "--dit-model", opts["dit_model"], "--color", opts["color"],
+        "--attention", opts["attention"], "--blocks", str(opts["blocks"]),
+        "--tile-size", str(opts["tile_size"]), "--tile-overlap", str(opts["tile_overlap"]),
+        "--chunk-size", str(opts["chunk_size"]),
+        "--temporal-overlap", str(opts["temporal_overlap"]),
+    ]
+    for flag, key in (("--uniform-batch", "uniform_batch"), ("--tiled", "tiled"),
+                      ("--skip-audio", "skip_audio")):
+        if opts[key]:
+            cmd.append(flag)
+    try:
+        log = open(os.path.join(workdir, "submit.log"), "w")
+        p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
+                             start_new_session=True)
+        job["_vsr_pid"] = p.pid
+    except Exception as e:  # noqa: BLE001
+        job["state"] = "failed"
+        job["error"] = str(e)
+        job["finished_at"] = now_iso()
+
+    JOBS[jid] = job
+    with ST_LOCK:
+        STATE["jobs"][jid] = job
+        _write_session_locked()
+    emit("job_started", job_id=jid, mode="upscale", name=name)
+    log(f"[job {jid}] VSR started pid={job.get('_vsr_pid')} res={opts['resolution']}")
+    return job
+
+
+def _poll_vsr(job):
+    """轮询引擎落盘的 progress.json / result.json —— 与 ComfyUI history 解耦。"""
+    info = job["_vsr"]
+    prog = _read_json(os.path.join(info["workdir"], "progress.json"))
+    if prog:
+        job["progress"] = {"stage": prog.get("stage"), "pct_est": prog.get("pct", 0)}
+    res = _read_json(os.path.join(info["workdir"], "result.json"))
+    if res:
+        job["finished_at"] = now_iso()
+        job["elapsed_s"] = res.get("elapsed_s")
+        if res.get("ok"):
+            job["state"] = "done"
+            job["outputs"] = res.get("outputs") or []
+            job["progress"] = {"stage": "done", "pct_est": 100.0, "done": True}
+            # 目标分辨率回填(提交时 width/height=None): 引擎 result.json 的 ffprobe
+            probe = res.get("probe") or {}
+            for st in probe.get("streams") or []:
+                if st.get("codec_type") == "video" and st.get("width") and st.get("height"):
+                    job["width"], job["height"] = int(st["width"]), int(st["height"])
+                    break
+            emit("job_done", job_id=job["id"], elapsed_s=job["elapsed_s"],
+                 outputs=[o["filename"] for o in job["outputs"]])
+            log(f"[job {job['id']}] VSR DONE {job['elapsed_s']}s")
+        else:
+            job["state"] = "failed"
+            job["error"] = res.get("error") or "VSR engine failed"
+            emit("job_failed", job_id=job["id"], error=job["error"])
+            log(f"[job {job['id']}] VSR FAILED {job['error']}")
+        return
+    pid = job.get("_vsr_pid")
+    if pid and not os.path.exists(f"/proc/{pid}"):
+        job["state"] = "failed"
+        job["error"] = "VSR 引擎进程消失且无结果文件, 见 vsr_work/<job>/engine.log"
+        job["finished_at"] = now_iso()
+        emit("job_failed", job_id=job["id"], error=job["error"])
+        log(f"[job {job['id']}] VSR FAILED (process gone)")
+        return
+    if job.get("started_at"):
+        el = max(time.time() - _parse_ts(job["started_at"]), 0)
+        job["progress"] = dict(job.get("progress") or {}, elapsed_s=round(el, 1))
+
+
 def submit_job(spec):
     mode = spec.get("mode", "t2v")
+    if mode == "upscale":
+        return submit_upscale(spec)
     recipe = (spec.get("recipe") or "").strip()
     key = f"{mode}@{recipe}" if recipe else mode
     tbl = _profile_templates()
@@ -543,6 +699,9 @@ def _poll_loop():
 def _poll_once(est):
     for job in list(JOBS.values()):
         if job["state"] not in ("queued", "running") or not job["prompt_id"]:
+            continue
+        if job.get("mode") == "upscale":
+            _poll_vsr(job)
             continue
         st, hist = comfy_json(f"/history/{job['prompt_id']}", timeout=10)
         entry = (hist or {}).get(job["prompt_id"])
@@ -743,7 +902,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(404, f"job not found: {jid}")
             job["cancel_requested"] = True
             acted = "flagged"
-            if job["state"] == "running" and job["prompt_id"]:
+            if job.get("mode") == "upscale" and job.get("_vsr_pid"):
+                try:
+                    os.kill(job["_vsr_pid"], 15)
+                    acted = "vsr engine terminated"
+                except ProcessLookupError:
+                    acted = "vsr engine already exited"
+            elif job["state"] == "running" and job["prompt_id"]:
                 comfy_json("/interrupt", {}, timeout=10)
                 acted = "interrupted (running)"
             elif job["state"] == "queued" and job["prompt_id"]:

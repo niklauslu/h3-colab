@@ -12,7 +12,7 @@
 | 🎬 **视频** | t2v / fl2v / ref2v 三模式，热跑 **~100s/条**，竖屏 9:16 最长 15s 自动对齐官方帧格点 |
 | 🖼️ **生图** | t2i / 编辑 / 多参考合成 / 透明抠图 / 中文文字，L4/T4 便宜档 **~0.01-0.02 CU/条** |
 | 🆓 **Kaggle 线** | T4×2 批量出片 **零 CU**（45h GPU/周），草稿 480p→720p |
-| 📊 **看板** | 双线只读本地 Web 看板：实时进度、逐条抽帧预览、run 历史 |
+| 📊 **看板** | 双线只读本地 Web 看板：实时进度、逐条抽帧预览、run 历史；按能力（生图/生视频/超分）筛选与产出统计 |
 
 | ![实时看板 — EP08 批量 9/9 完成](docs/assets/dashboard-main.png) | ![/history 历史页](docs/assets/dashboard-history.png) |
 |---|---|
@@ -43,6 +43,7 @@
 | `zimage` | T4 | 生图最便宜档·Z-Image-Turbo 6B | t2i 热 53s |
 | `h3core` | A100 | 共享底座预载 | — |
 | `h3tao` | A100 | fl2v 实验（挂起） | — |
+| `vsr` | L4 | 视频超分·SeedVR2 3B 单步 DiT（480p→1080p，自动回混音轨） | `h3ctl upscale` |
 
 **任务路由**：t2v → pika · fl2v → turbo 4步 · ref2v → pika · 生图/中文文字/编辑 → qwen21t × L4（批量最省）· 备选 h3image × A100 / zimage × T4
 
@@ -80,7 +81,9 @@ h3ctl status h3 && h3ctl dashboard && h3ctl down h3
 | [`docs/data/cost-analysis.md`](docs/data/cost-analysis.md) | 自托管 vs API 成本模型（视频 ~1/12 价、生图 ~1/7）+ 热跑速查 |
 | [`docs/data/setup-log.md`](docs/data/setup-log.md) | 坑实录 ①-㉘（OAuth、机型决策、权重源、挂载延迟） |
 | [`docs/data/credits.md`](docs/data/credits.md) | 上游依赖致谢与出处 |
+| [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) | **能力矩阵**：Colab/Kaggle × 生图/生视频/超分 的现状与入口 |
 | [`docs/research/video-super-resolution.md`](docs/research/video-super-resolution.md) | 视频超分（VSR）调研与分阶段路线图（FlashVSR MLX / SeedVR2 L4） |
+| [`.workbuddy/skills/h3-vsr/SKILL.md`](.workbuddy/skills/h3-vsr/SKILL.md) | agent skill：一句话把视频超分到 1080p（唯一入口 `h3ctl upscale`） |
 | [`docs/TODO.md`](docs/TODO.md) | 待办路线图 |
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | 版本变更 |
 | [`kaggle/README.md`](kaggle/README.md) | Kaggle T4×2 批量线：notebook 引擎、jobs.json 字段、坑清单 |

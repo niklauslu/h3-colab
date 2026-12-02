@@ -1,6 +1,31 @@
 # TODO — H3 工具线
 
-> 最后更新：2026-12-01 · 状态：`[ ]` 待办 · `[~]` 进行中 · `[x]` 完成
+> 最后更新：2026-12-02 · 状态：`[ ]` 待办 · `[~]` 进行中 · `[x]` 完成
+
+---
+
+## 🧭 看板能力化（2026-12-02 立项）
+
+> 目标：能力口径「平台（Colab/Kaggle）× 能力（生图/生视频/超分）」在看板上一以贯之。
+> 单一事实源：`docs/CAPABILITIES.md` + `h3ctl stations` + `/api/state.capabilities`。
+> 设计铁律不变：只读、纯 stdlib 单 HTML、外部 API 只在后台 goroutine。
+
+**已完成（本轮之前，未提交）**
+
+- `[x]` 能力矩阵文档 `docs/CAPABILITIES.md`（平台×能力×状态×入口）
+- `[x]` P0 数据模型：`dashJob`/`colabJob`/`colabView` 加 `capability`，`dashCapabilityOfMode()` 由 mode 推导；`dash.caps` 六格目录经 `/api/state.capabilities` 下发
+- `[x]` 前端能力筛选条（每平台 capbar + planned 禁用态）、Kaggle 侧规划中引导、Colab 会话/队列能力标签与过滤
+
+**本轮新增**
+
+| # | 阶段 | 内容 | 状态 |
+|---|---|---|---|
+| 1 | P1 生图预览 | Colab 生图产物（png/jpg/webp）直出缩略图，不再走 mp4 抽帧链路 | `[x]` |
+| 2 | P1 超分对比 | upscale job 暴露源/目标分辨率，前端渲染 before→after | `[x]` |
+| 3 | P1 帧数口径 | 生图/超分不套视频帧格点，任务文案改「张数/分辨率」 | `[x]` |
+| 4 | P2 产出统计 | 右栏每平台按 `capability` 聚合完成/失败计数 | `[x]` |
+| 5 | P3 复制命令 | 能力筛选条一键复制 `h3ctl` 命令（保持只读，不发写操作） | `[x]` |
+| 6 | 验收 | 超分 before→after 实机（L4/A100）确认分辨率回填正确 | `[ ]` |
 
 ---
 
@@ -12,11 +37,11 @@
 
 | # | 阶段 | 内容 | 依赖 |
 |---|---|---|---|
-| 0 | `[ ]` 基准样片与验收表 | 挑 3 条代表 H3 视频（480p 人脸对白 / 480p 复杂运动 / 768p HD 档），定 6 维对比表（人脸保真/纹理/时序闪烁/色偏/耗时/成本） | 无 |
-| 1 | `[ ]` 本机 M4 × FlashVSR MLX 冒烟 | 本机 M4 32GB 跑通 `mlx-community/FlashVSR-v1.1-bf16`（`mlx-flashvsr-swift`），实测 3 条样片耗时、内存峰值与画质 | 0 |
-| 2 | `[ ]` Colab L4 × SeedVR2 标杆评测 | L4 跑通 SeedVR2 3B INT8/FP8 vs 7B FP8（并顺测 L4 FlashVSR），同帧拼图盲测 + 记 CU 账单 | 0（可与 1 并行） |
-| 3 | `[ ]` 选型收敛与 `h3ctl` 集成 | 拍板单档或双档（本地快跑 + L4 精修）；接入 `h3ctl upscale`（自动 ffmpeg 无损回混原音轨 + 批量目录 + 档案 gate） | 1/2 |
-| 4 | `[ ]` Kaggle T4 线评估（可选） | 仅在大批量 0 CU 诉求下评估 T4 `sm_75` 兼容（无 BF16/FP8，Block-Sparse-Attention 需验证回退） | 3 |
+| 0 | `[~]` 基准样片与验收表 | 已有 `test.mov`（ProRes 768×448/124帧/带音轨）转 H.264 后开测；仍缺 480p 人脸对白与 480p 复杂运动两条代表片 | 无 |
+| 1 | `[ ]` 本机 M4 × FlashVSR MLX 冒烟 | 本机 M4 32GB 跑通 MLX 移植，实测速度；本轮优先云端故暂缓 | 0 |
+| 2 | `[~]` Colab SeedVR2 标杆评测 | L4/A100 分配 503，T4 实测 GGUF Q4 跑通但慢；待 L4/A100 恢复后补 3B FP8 vs 7B 对比与 CU 账单 | 0 |
+| 3 | `[~]` 选型收敛与 `h3ctl` 集成 | **已落地**：`vsr` 档案 + 机型 gate + `h3ctl upscale`（批量/回混音轨/看板）+ `h3-vsr` agent skill；待 L4/A100 实机验收后拍板单档/双档 | 1/2 |
+| 4 | `[ ]` Kaggle T4 线评估（可选） | T4 × Colab 已验证可行（需 GGUF Q4+BlockSwap+tiling）；Kaggle 线尚未评估 | 3 |
 
 ---
 

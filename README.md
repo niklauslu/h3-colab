@@ -13,7 +13,7 @@ station bootstrap, on-demand weight loading, generation, batch jobs, and a live 
 | 🎬 **Video** | t2v / fl2v / ref2v, hot runs **~100 s/clip**, portrait 9:16 up to 15 s on the official frame grid |
 | 🖼️ **Image** | t2i / edit / multi-ref compositing / RGBA cutout / CJK text, **~0.01–0.02 CU per image** on L4/T4 |
 | 🆓 **Kaggle line** | T4×2 batch clips at **0 CU** (45 h GPU/week), draft 480p→720p |
-| 📊 **Dashboard** | read-only local web board for both lines: live progress, per-clip frame previews, run history |
+| 📊 **Dashboard** | read-only local web board for both lines: live progress, per-clip frame previews, run history, capability (image/video/VSR) filtering and output stats |
 
 | ![Live board — EP08 batch 9/9 done](docs/assets/dashboard-main.png) | ![/history page](docs/assets/dashboard-history.png) |
 |---|---|
@@ -44,6 +44,7 @@ Sugar  h3ctl up <profile> [session]             = vm + load one-shot
 | `zimage` | T4 | Cheapest image · Z-Image-Turbo 6B | t2i hot 53 s |
 | `h3core` | A100 | Shared base preload | — |
 | `h3tao` | A100 | fl2v experiment (shelved) | — |
+| `vsr` | L4 | Video super-resolution · SeedVR2 3B (480p→1080p, audio remux) | `h3ctl upscale` |
 
 **Routing**: t2v → pika · fl2v → turbo 4-step · ref2v → pika · image/CJK/edit → qwen21t × L4 (cheapest) · fallbacks h3image × A100 / zimage × T4
 
@@ -75,6 +76,7 @@ Kaggle batch line: **[kaggle/README.md](kaggle/README.md)**
 
 | Path | What's inside |
 |---|---|
+| [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) | capability matrix (platform × image/video/VSR): status, profiles, entry commands; single source of truth with the dashboard |
 | [`docs/guides/agent-manual.md`](docs/guides/agent-manual.md) | 📖 start here — one-liner → `h3ctl` command table, generation contract, troubleshooting |
 | [`docs/guides/cookbook.md`](docs/guides/cookbook.md) | full `h3ctl gen` catalog for humans (all modes / portrait / budget image / recipes) |
 | [`docs/guides/manual.md`](docs/guides/manual.md) | detailed manual — architecture principles & troubleshooting (⚠️ v0.1.0-era workflow chapters are stale, banner inside) |
@@ -82,7 +84,9 @@ Kaggle batch line: **[kaggle/README.md](kaggle/README.md)**
 | [`docs/data/cost-analysis.md`](docs/data/cost-analysis.md) | self-host vs API cost model (~1/12 price for video, ~1/7 for image) + hot-run cheat sheet |
 | [`docs/data/setup-log.md`](docs/data/setup-log.md) | pitfalls log ①–㉘ (OAuth, GPU classes, weight sources, mount latency) |
 | [`docs/data/credits.md`](docs/data/credits.md) | upstream credits & attribution |
+| [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) | **Capability matrix**: Colab/Kaggle × image/video/upscale, with entry points |
 | [`docs/research/video-super-resolution.md`](docs/research/video-super-resolution.md) | VSR research & staged rollout plan (FlashVSR MLX / SeedVR2 L4) |
+| [`.workbuddy/skills/h3-vsr/SKILL.md`](.workbuddy/skills/h3-vsr/SKILL.md) | Agent skill: upscale video to 1080p in one command (`h3ctl upscale`) |
 | [`docs/TODO.md`](docs/TODO.md) | roadmap |
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | release notes |
 | [`kaggle/README.md`](kaggle/README.md) | Kaggle T4×2 batch line: notebook engine, jobs.json schema, pitfalls |

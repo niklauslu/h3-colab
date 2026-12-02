@@ -3,8 +3,8 @@
 // 定位(plan-nocomfy.md 本地控制后端节): 本地侧是胶水代码 —— subprocess 编排
 // colab-cli/ssh + HTTP 客户端/反代 + 内嵌面板页, 纯 stdlib 零第三方依赖。
 // agent 主契约不经过 h3ctl(直连隧道+HTTP); h3ctl 服务两方:
-//   1. 命令行人机界面(替代 scripts/h3_up.sh 等 shell 脚本)
-//   2. `h3ctl serve` 本地网页控制台(薄视图: 一键开站/生成/状态)
+//  1. 命令行人机界面(替代 scripts/h3_up.sh 等 shell 脚本)
+//  2. `h3ctl serve` 本地网页控制台(薄视图: 一键开站/生成/状态)
 //
 // 站点矩阵(机型×档案)是单一事实源: stations.go, 与 VM 端 bootstrap MACHINE_RULES
 // 互为校验(本地挡一道, VM gate 挡第二道, 两边都拦错配)。
@@ -33,6 +33,9 @@ const usage = `h3ctl — H3 生产管线控制端 v` + version + `
   h3ctl status [会话]                  站内状态(setup 进度/外壳 phase/队列)
   h3ctl tunnel [会话]                  前台开 SSH 隧道(Ctrl-C 断开; up 会自动后台开)
   h3ctl gen --mode t2v --prompt "…"    生成(经隧道): 同 h3_generate.py 全部参数
+  h3ctl upscale --input X.mp4          视频超分(vsr站/SeedVR2, 自动回混音轨)
+                                       [--resolution 1080] [--batch-size 17] [--model …]
+                                       [--tiled] [--blocks 16] [--input 目录] 批量超分
   h3ctl switch <档案> [会话]           同 VM 热切换权重档案(免重建, 共享 TE/VAE 不重拉)
   h3ctl down [会话]                    收工: 停隧道 + 释放 runtime
   h3ctl logs [会话] -n 30              VM 侧日志直出(setup|comfy|api|err|daemon|all)
@@ -63,6 +66,8 @@ func main() {
 		err = cmdTunnel(rest)
 	case "gen":
 		err = cmdGen(rest)
+	case "upscale":
+		err = cmdUpscale(rest)
 	case "down":
 		err = cmdDown(rest)
 	case "switch":

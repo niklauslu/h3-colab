@@ -12,13 +12,13 @@ import (
 
 // Machine CU 费率(实测/订阅口径): A100 5.4 / L4 1.67 / T4 1.15 CU/h
 type Station struct {
-	Profile    string  // 对应 bootstrap MODEL_PROFILES / config.json weights_profile
-	Machine    string  // 默认机型
-	MinVRAM    int     // VM gate 硬校验显存下限(GB)
-	Kind       string  // video | image
-	Use        string  // 用途一句话
-	Increment  string  // 冷启动增量下载(共享 TE/VAE 只拉一次)
-	CostNote   string  // 单条成本参考
+	Profile   string // 对应 bootstrap MODEL_PROFILES / config.json weights_profile
+	Machine   string // 默认机型
+	MinVRAM   int    // VM gate 硬校验显存下限(GB)
+	Kind      string // video | image | vsr
+	Use       string // 用途一句话
+	Increment string // 冷启动增量下载(共享 TE/VAE 只拉一次)
+	CostNote  string // 单条成本参考
 }
 
 var Stations = []Station{
@@ -30,6 +30,7 @@ var Stations = []Station{
 	{"h3image", "A100", 34, "image", "生图·H3全模态(6步CFG-free/编辑/16参考⭐待测)", "image DiT+VAE ~49GB(TE共享)", "待测"},
 	{"zimage", "T4", 14, "image", "生图便宜档·Z-Image-Turbo 6B(8步, 官方16GB可跑)", "~21GB", "待测"},
 	{"qwen21t", "L4", 14, "image", "生图编辑档·Qwen2.1-Turbo 20B int8(8步+编辑)", "~30GB", "待测"},
+	{"vsr", "L4", 14, "vsr", "视频超分·SeedVR2 3B 单步DiT(480p→1080p)", "DiT+VAE ~4.5GB", "待测"},
 }
 
 func findStation(profile string) (Station, bool) {
@@ -59,6 +60,10 @@ func preflightMachine(s Station, machine string, force bool) error {
 		return nil
 	}
 	switch {
+	case s.Kind == "vsr" && (machine == "L4" || machine == "A100"):
+		fmt.Printf("ℹ %s × %s 放行(VSR 生产档: FP8 无 BlockSwap)\n", s.Profile, machine)
+	case s.Kind == "vsr" && machine == "T4":
+		fmt.Printf("⚠ %s × T4 放行但慢(GGUF Q4 + BlockSwap + VAE tiling, 单条约数十分钟)\n", s.Profile)
 	case s.Kind == "video" && (machine == "L4" || machine == "T4"):
 		if !force {
 			return fmt.Errorf("%s 是视频档案, %s(24G/15G)装不下 55GB 集合 → 权重流送(同 T4 712s/张死法)。\n"+

@@ -150,6 +150,22 @@ MODEL_PROFILES = {
         ],
         "hf": ("Comfy-Org/MiniMax-H3", None),
     },
+    # 视频超分档 (2026-12-02): SeedVR2 3B 单步 DiT + 共享 VAE。
+    # 走 inference_cli.py 独立引擎(非 ComfyUI 节点), 权重落在 /content/models/vsr,
+    # 由 colab/vsr_engine.py 以 --model-dir 直接读取; L4/A100 默认 FP8, T4 可切 GGUF Q4。
+    "vsr": {
+        "dir": "vsr",
+        "files": [
+            "ema_vae_fp16.safetensors",
+            "seedvr2_ema_3b_fp8_e4m3fn.safetensors",
+            "seedvr2_ema_3b-Q4_K_M.gguf",
+        ],
+        "hf": [("numz/SeedVR2_comfyUI",
+                ["ema_vae_fp16.safetensors",
+                 "seedvr2_ema_3b_fp8_e4m3fn.safetensors"]),
+               ("AInVFX/SeedVR2_comfyUI",
+                ["seedvr2_ema_3b-Q4_K_M.gguf"])],
+    },
 }
 _PROFILE = load_config()["weights_profile"]
 if _PROFILE != "none" and _PROFILE not in MODEL_PROFILES:
@@ -177,6 +193,9 @@ MACHINE_RULES = {
     "h3tao":   {"min_vram": 34, "kind": "video"},
     "zimage":  {"min_vram": 14, "kind": "image"},
     "qwen21t": {"min_vram": 14, "kind": "image", "warn_vram": 22},
+    # VSR 可在 15GB T4 上用 GGUF Q4 + BlockSwap + VAE tiling 跑通, 但慢数倍;
+    # 生产建议 L4/A100(FP8, 无 BlockSwap)。warn_vram 只提醒不拦截。
+    "vsr":     {"min_vram": 14, "kind": "vsr", "warn_vram": 22},
 }
 
 
@@ -262,6 +281,16 @@ def stage_install():
         if not os.path.exists(d):
             sh(f"git clone --depth 1 {url} {d}", check=True)
             log(f"[install] custom node cloned: {name}")
+    # VSR 独立引擎: 不依赖 ComfyUI 节点(官方已原生支持, 但 CLI 更适合批处理与参数注入)。
+    # 权重由 stage_weights 拉到 /content/models/vsr, 引擎以 --model-dir 直接读取。
+    if _PROFILE == "vsr":
+        if not os.path.exists("/content/vsr_cli/inference_cli.py"):
+            sh("git clone --depth 1 https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler.git "
+               "/content/vsr_cli", check=True)
+        sh(f"{pip} 'omegaconf>=2.3.0' 'diffusers>=0.33.1' 'peft>=0.17.0' "
+           "'rotary_embedding_torch>=0.5.3' opencv-python gguf einops safetensors tqdm psutil "
+           "matplotlib", check=True)
+        log("[install] SeedVR2 inference CLI ready")
     log("[install] OK")
 
 

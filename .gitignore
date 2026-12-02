@@ -20,3 +20,4 @@ h3ctl/h3ctl
 
 # 编辑器/agent 配置
 .zcode/
+.workbuddy/memory/

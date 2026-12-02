@@ -1,0 +1,83 @@
+# 能力矩阵（平台 × 能力）
+
+> 最后更新：2026-12-02 · 对应 h3ctl 未发布版（VSR 线已实现，待 L4/A100 实机验收）
+> 单一事实源：本文件 + `h3ctl stations` + 看板 `/api/state.capabilities`。
+
+## 总览
+
+| 平台 | 生图 | 生视频 | 视频超分 |
+|---|---|---|---|
+| **Colab** | ✅ 已实现<br>`zimage` × T4 / `qwen21t` × L4 / `h3image` × A100<br>入口 `h3ctl gen --mode t2i\|edit` | ✅ 已实现<br>`h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ 已实现<br>`vsr` × L4/A100（T4 兼容档）<br>入口 `h3ctl upscale` |
+| **Kaggle** | 🟡 规划中<br>见 `TODO.md`「Kaggle 生图线」 | ✅ 已实现<br>T4×2 Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` | 🟡 未评估<br>T4 `sm_75` 兼容与配额代价未知 |
+
+图例：✅ 可用 · 🟡 规划/未评估 · ⛔ 不可用。
+
+## 各能力详情
+
+### Colab · 生图
+
+- 档案：`zimage`（T4，最便宜，~53s/张）、`qwen21t`（L4，中文文字/透明 RGBA/多参考/局部编辑，~21s/张）、`h3image`（A100，H3 全模态，~16s/张）。
+- 命令：`h3ctl up <档案> [会话]` → `h3ctl gen --mode t2i|edit …`。
+- 成本：~0.01–0.02 CU/张（qwen21t/zimage），L4 性价比最高。
+
+### Colab · 生视频
+
+- 档案：`h3pika`（ref2v 主力 ~107s）、`h3turbo`（fl2v ~92s）、`h3omni`（全能单 DiT 139s）；默认 A100。
+- 命令：`h3ctl up h3pika h3` → `h3ctl gen --mode t2v|fl2v|ref2v …`。
+- 分辨率：384×704 抽卡档 / 768×1344 HD 档，9:16 自动对齐官方帧格点；HD 294 帧 ≈ 0.6 CU。
+
+### Colab · 视频超分（本次新增）
+
+- 档案：`vsr` × L4（默认）/ A100；T4 仅兼容档（GGUF Q4 + BlockSwap + VAE tiling，慢数十倍）。
+- 命令：`h3ctl upscale --input <文件|目录> --session vsr --resolution 1080`。
+- 引擎：`colab/vsr_engine.py` 调 SeedVR2 3B 单步 DiT CLI，ffmpeg 无损回混原音轨，产物落 `outputs/<name>_<时间戳>/`。
+- 契约：`mode=upscale`，不经 ComfyUI `/prompt`；看板可观测。
+- 临时验证脚本 `scripts/vsr_seedvr2_colab.py` **不是用户入口**，仅用于 T4 首轮冒烟。
+
+### Kaggle · 生视频
+
+- 引擎：Wan2GP 张量并行 H3 路径，T4×2，零 CU（45h GPU/周）。
+- 命令：`h3ctl kaggle gen --name X --prompt-file F.txt --ref 设定.jpg --resolution 480p --seconds 5`。
+- 分辨率：352×640 / 480×832 / 544×960 / 704×1280（上限 720p）。
+- 批量：`--jobs jobs.json`，一个 kernel 连跑多条，逐条外推 Dataset。
+
+### Kaggle · 生图 / 超分（规划中）
+
+- 生图：`z-image-turbo` 或 `qwen-image-2.1-turbo` × T4；需先过显存关与批处理引擎（`docs/TODO.md`）。
+- 超分：T4 无 BF16/FP8，SeedVR2 GGUF 路径与每周配额代价待评估；Colab T4 已验证可行但不代表 Kaggle notebook 环境可行。
+
+## 看板如何对应
+
+`h3ctl dashboard` 在 `/api/state` 暴露 `capabilities` 目录：
+
+```json
+[
+  {"platform":"colab","capability":"video","status":"ready","label":"生视频"},
+  {"platform":"colab","capability":"image","status":"ready","label":"生图"},
+  {"platform":"colab","capability":"vsr","status":"ready","label":"视频超分"},
+  {"platform":"kaggle","capability":"video","status":"ready","label":"生视频"},
+  {"platform":"kaggle","capability":"image","status":"planned","label":"生图"},
+  {"platform":"kaggle","capability":"vsr","status":"planned","label":"视频超分"}
+]
+```
+
+前端按平台 Tab + 能力筛选条组织；`planned` 项渲染为禁用态并注明"规划中"，不造数据。Colab job 的 `capability` 由 `mode` 推导：`t2v/fl2v/ref2v→video`、`t2i/edit→image`、`upscale→vsr`。
+
+看板按能力区分观测方式：
+
+- **生图**：产物 png/jpg/webp 直出为缩略图（不经 ffmpeg）；任务卡显示 `尺寸 · 1 张`，不套视频帧格点。
+- **生视频**：mp4 抽中段帧预览，任务卡显示帧数与时长。
+- **视频超分**：job 带源/目标分辨率，任务卡渲染 `源尺寸 → 目标尺寸 · 音轨已回混`。
+- **右栏**：每平台一张「能力产出」卡（按 `capability` 聚合完成/失败）；筛选条末「复制命令」按平台×能力复制对应 `h3ctl` 命令（只读，不执行）。
+
+## 入口速查
+
+| 想做的事 | 命令 |
+|---|---|
+| 看可用档案/机型 | `h3ctl stations` |
+| Colab 生图 | `h3ctl gen --mode t2i …` |
+| Colab 生视频 | `h3ctl gen --mode t2v\|fl2v\|ref2v …` |
+| Colab 超分 | `h3ctl upscale --input X.mp4` |
+| Kaggle 生视频 | `h3ctl kaggle gen …` |
+| 看板 | `h3ctl dashboard` |
+| agent 能力说明 | `.workbuddy/skills/h3-vsr/SKILL.md`（超分）、`docs/guides/agent-manual.md`（全量） |

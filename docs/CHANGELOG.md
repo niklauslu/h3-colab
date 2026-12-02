@@ -7,6 +7,24 @@
 
 # Changelog
 
+## [未发布] — 看板能力化（平台 × 能力一以贯之）
+
+- **背景**：能力口径定为「平台（Colab/Kaggle）× 能力（生图/生视频/超分）」；`docs/CAPABILITIES.md` 为单一事实源。数据模型与筛选条先行落地（未提交），本轮补齐观测链的最后一公里。
+- **新增 · 生图预览**：Colab 生图产物（png/jpg/webp）经 `/files` 直出为任务卡缩略图（`previewReq.Still`），不再错走 mp4 抽帧链路，也不依赖 ffmpeg；点开看原图。
+- **新增 · 超分 before→after**：`h3api.py` 提交时用 ffprobe 探测源分辨率写入 job；引擎 `result.json` 的 probe 回填目标分辨率；看板任务卡渲染 `源尺寸 → 目标尺寸` 与「音轨已回混」，事件流同步该口径。
+- **修正 · 帧数口径**：生图/超分不再套视频帧格点（`colabFramesFor` 仅用于 video）。生图按「1 张 + 尺寸」、超分按「源→目标」展示，消除 `完成 · 105f` 这类误导文案。
+- **新增 · 能力产出统计**：右栏每平台一张「能力产出」卡，按 `capability` 聚合完成/失败数；规划中的 Kaggle 生图/超分显示「规划中」占位，不造数据。数据全来自 `/api/state`，零新端点。
+- **新增 · 一键复制命令**：能力筛选条末尾「复制命令」按钮，按当前平台×能力复制对应 `h3ctl` 命令模板；纯前端剪贴板操作，保持只读铁律。
+- **验证**：Go 构建 + `h3api.py` py_compile + 前端 JS 语法校验通过；本地起板确认 `/api/state.capabilities` 六格、页面新元素就位。超分实机 before→after 待 L4/A100 验收。
+
+## [未发布] — 视频超分线（VSR）
+
+- **新增** `h3ctl upscale`：视频超分唯一用户入口。支持单文件/目录批量、短边分辨率、4n+1 batch、模型/量化切换、VAE tiling、BlockSwap、长视频分块；提交后自动轮询并把产物下载到 `outputs/<name>_<时间戳>/`。
+- **新增** `vsr` 档案：`bootstrap_h3.py` 定义 SeedVR2 3B FP8 + 共享 VAE + GGUF Q4 权重与 L4/A100/T4 机型 gate；`colab/vsr_engine.py` 作为 VM 侧正式引擎，跑 SeedVR2 CLI 后用 ffmpeg 无损回混原音轨并用 ffprobe 校验。
+- **新增** `h3api.py` `mode=upscale`：豁免 prompt/seconds 生成校验，独立引擎后台执行、`vsr_work/<job>` 落盘 progress/result，产物注册进 ComfyUI/output 复用 `/result` + `/files` 下载链路；看板对 upscale 任务跳过生成帧格点折算。
+- **新增** 项目级 agent skill `.workbuddy/skills/h3-vsr/SKILL.md`：触发词、机型/参数速查、失败排查；明确 `scripts/vsr_seedvr2_colab.py` 仅为验证脚本，不在新流程调用。
+- **文档**：agent-manual / cookbook / 中英 README / docs README / TODO 同步；`scripts/vsr_seedvr2_colab.py` 保留作冒烟验证，不再作为用户入口。
+
 ## [0.2.1] - 2026-12-02
 
 ### 改进：看板历史 run 收敛为独立 `/history` 分页页（主页永远只盯当前在跑的一个）
