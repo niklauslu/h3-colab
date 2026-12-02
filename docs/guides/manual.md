@@ -6,7 +6,7 @@
 # H3 出片工作站 · 详细使用手册
 
 > 面向接手本项目的任何人。不依赖任何对话上下文，按本手册可从零跑通并日常使用。
-> 配套文档：`docs/research.md`（选型调研）、`docs/setup-log.md`（坑①-⑭实录）、`docs/agent-manual.md`（给 AI agent 的指令模板）。
+> 配套文档：[`../data/setup-log.md`](../data/setup-log.md)（坑实录）、[`agent-manual.md`](agent-manual.md)（给 AI agent 的指令模板）、[`cookbook.md`](cookbook.md)（现行命令食谱）。
 > 最后更新：2026-11-21。环境：macOS + Google AI Pro 订阅 + google-colab-cli。
 
 ---
@@ -251,9 +251,10 @@ A100 挂机也烧 CU（5.4/h），**批次结束即停**。权重/产出都在 D
 ```
 README.md                 快速开始（先看这个）
 docs/manual.md            本手册
-docs/research.md          选型调研与速度基准
-docs/setup-log.md         搭建实录 + 坑①-⑭
-docs/agent-manual.md      给 AI agent 的指令模板
+docs/data/setup-log.md         搭建实录 + 坑①-⑭
+docs/guides/agent-manual.md    给 AI agent 的指令模板
+docs/guides/cookbook.md        现行命令食谱（v0.1.2+）
+docs/research/                 选型调研与路线图
 workflows/t2v_api.json    文生视频工作流（API 格式）
 workflows/fl2v_api.json   首尾帧工作流（API 格式）
 workflows/README.md       工作流获取/导出方法

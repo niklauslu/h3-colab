@@ -62,7 +62,7 @@ ref2v 参考图顺序即 `<Picture 1..3>`（人物板在前、场景板在后是
 2. **A100 分配 503**：`h3ctl up --wait` 抢位模式；高峰期常态
 3. **生成报缺模型/节点**：`h3ctl logs h3 --file err` 看外壳报错；档案不对就 `h3ctl load` 正确档案
 4. **速度突然变慢**：`h3ctl status h3` 确认 A100-40GB；L4/T4 会被 gate 直接拦（视频档案）。长镜头（>124 帧）与 768×1344 都会线性拉长采样（294 帧 ≈ 7.5min 属正常，不是故障）
-5. **CU 不足**：`colab usage` 取权威余额（README 成本速查同口径）；省钱=批量出片摊薄冷启动 ~1.2 CU
+5. **CU 不足**：`colab usage` 取权威余额（[cost-analysis.md §六热跑速查](../data/cost-analysis.md) 同口径）；省钱=批量出片摊薄冷启动 ~1.2 CU
 6. **ComfyUI 卡死**：`h3ctl down` 后重开（外壳 poll 已有异常保护+僵尸 20min 兜底，不会堵死收结果）
 
 ## 权限与安全

@@ -10,7 +10,7 @@
 - GitHub: https://github.com/MiniMax-AI/MiniMax-H3
 - HuggingFace: https://huggingface.co/MiniMaxAI/MiniMax-H3
 - 官方博客: https://www.minimax.io/blog/minimax-h3
-- 贡献：33B 全模态 DiT 权重（T2V/FL2VA/Ref2VA）、Qwen3-VL-32B 截断版文本编码器、双 VAE、prompt 写作指南（`docs/VIDEO_PROMPT_WRITING_GUIDE_base_en.md`）
+- 贡献：33B 全模态 DiT 权重（T2V/FL2VA/Ref2VA）、Qwen3-VL-32B 截断版文本编码器、双 VAE、prompt 写作指南（HF 仓库内 `docs/VIDEO_PROMPT_WRITING_GUIDE_base_en.md`，未随本仓入库）
 - 许可：**MiniMax H3 Community License**（非 Apache；美/欧/英/韩部署需申请表；内置内容审核）。**本仓库不含权重**，使用权重请遵其许可证
 
 ### 2. FastVideo-FastH3（实际部署的加速权重）

@@ -149,7 +149,7 @@ Active assignments: 1                      # m-s-usw1c7-… CPU/Standard, 浏览
   用时 9 分钟（~37MB/s），全程 <0.05 CU；凭据生成：钥匙串令牌 JSON 本就含
   refresh_token/client_id/secret，补 `type:authorized_user` + `quota_project_id` 即可
 
-### 5. 架构定稿（调研结论，详见 research.md）
+### 5. 架构定稿（调研结论；当时的选型调研文档已随 v0.2 文档重组移除，现行架构见根 README）
 
 - 主路径：colab-cli 无头驱动 → A100 40GB → ComfyUI + FastH3 INT8（4 步，~2.6 min/条）
 - 存储：Drive `MyDrive/H3/{models,outputs}`；会话内 rsync 到本地盘再读（FUSE 直读慢）

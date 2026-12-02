@@ -1,0 +1,84 @@
+# 命令食谱 · Cookbook
+
+> `h3ctl gen` 全场景命令参考（人类视角的完整目录）。当前契约的唯一事实源是外壳 `colab/h3api.py` TEMPLATES；
+> agent 日常一句话指令模板见 [`agent-manual.md`](agent-manual.md)；Kaggle 线详见 [`../../kaggle/README.md`](../../kaggle/README.md)。
+> 最后更新：2026-12-02 · 对应 h3ctl v0.2.1
+
+## 视频三模式（Colab A100）
+
+```bash
+# 文生视频 t2v（pika 配方最快 ~102s）
+h3ctl gen --mode t2v --prompt "一只橘猫在雪地里奔跑，电影感" --seed 42 --name demo
+
+# 首尾帧 fl2v（turbo 4步最快 92s；需先上传首/尾帧图）
+h3ctl gen --mode fl2v --keyframe first.jpg=0 --keyframe last.jpg=-1 --prompt "…"
+
+# 参考图 ref2v（pika 配方 ~107s；最多 3 张参考，顺序即 <Picture 1..3>）
+h3ctl gen --mode ref2v --ref person.jpg=image --ref scene.jpg=image --prompt "subject_definitions: …"
+```
+
+提示词建议（ref2v/edit）：`subject_definitions:` + `<Picture N>` 位置标记（官方格式）。
+**人物板在前、场景板在后**是实测稳定写法；单参考时外壳自动拆掉空槽。
+
+## 竖屏 9:16 长镜头
+
+```bash
+h3ctl gen --mode ref2v --width 768 --height 1344 --seconds 12.25 \
+    --ref 人物板.jpg=image --ref 女主板.png=image --ref 场景板.jpg=image \
+    --prompt "subject_definitions: …"
+```
+
+- 时长 3~15s 任填，外壳自动向上对齐官方帧格点 `17k+5`（73/90/107/124 … 362 帧 = 3.04 … 15.08s），改时长不必算帧数
+- 草稿档 384×704：39-90s/条；**HD 档 768×1344：3.5-8min/条**（294 帧 ≈ 0.6 CU）
+
+## 生图便宜档（L4/T4，单条 ~0.01-0.02 CU，不占 A100）
+
+```bash
+# 第二台 VM：端口错开隧道（默认 8188/8189）
+h3ctl up qwen21t h3q21                          # --port 8288 --comfy-port 8289
+
+# 文生图（qwen21t 21s/张；中文文字渲染是强项）
+h3ctl gen --port 8288 --mode t2i --prompt "海报「雪夜归人」…" --width 1024 --height 1024
+
+# 透明抠图（RGBA）
+h3ctl gen --port 8288 --mode edit --ref 人.png=image --prompt "Remove the background, output a PNG image"
+
+# 多参考合成（第1张=画布，第2张=材料）
+h3ctl gen --port 8288 --mode edit --ref 场景.jpg=image --ref 人物.jpg=image \
+    --prompt "把 <image2> 的人放进 <image1> 的场景, 保持外观不变"
+```
+
+- 局部编辑：给画布涂颜色标记（PIL/Paint Pen），提示词点名颜色区域即可
+- ⚠️ 多参考合成的人物面部还原有限（衣着/构图好）；敏感场景见 [`../data/test-log.md`](../data/test-log.md) 调优抓手（resolution/PE）
+- 需先 `h3ctl load h3image|qwen21t|zimage <会话>`；档案矩阵见 `h3ctl stations`
+
+## 配方变体（同一档案内切 LoRA/采样，零下载）
+
+```bash
+h3ctl gen --mode t2v --recipe pika …      # h3turbo 内: 官方 turbo ↔ pika
+```
+
+换配方（盘上已有权重）~1-3min ≈ 0.1 CU；`h3ctl loaded <会话>` 查盘上方案。
+
+## 观察 / 收工
+
+```bash
+h3ctl status h3 && h3ctl logs h3 --follow && h3ctl down h3   # 销毁只听显式指令
+h3ctl dashboard                                              # 本地实时看板(只读): http://127.0.0.1:18080
+```
+
+看板细则：Kaggle+Colab 双线一页看全、`/history` 历史分页、逐条抽帧预览；数据固定 `~/.h3ctl/`（与启动目录无关，`go run . dashboard` 须在 `h3ctl/` 子目录执行）。
+
+## 脚本流兜底（不用 Go 时）
+
+```bash
+MACHINE=A100 WEIGHTS=h3turbo bash scripts/h3_up.sh h3
+bash scripts/h3_tunnel.sh h3
+python3 scripts/h3_generate.py --mode t2v --prompt …
+```
+
+## 产出归档
+
+`h3ctl gen` 完成后自动下载到本地 `outputs/<name>_<时间戳>/`（`--json` 可取机读结果）。VM 侧产出在
+`/content/ComfyUI/output/`，随 VM 销毁清空——收工前确认已下载。（v0.1 时代的 Drive 三处归档已随
+架构演进移除，现行以 HF 直连 + 本地下载为准。）

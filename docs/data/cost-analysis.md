@@ -1,7 +1,11 @@
 # 成本分析：自托管（Colab）vs 官方 API 单件成本对比
 
-> 数据基准日：2026-11-20 · 全部速率/耗时为**本项目实测**（见 test-report.md / setup-log.md），
+> 数据基准日：2026-11-20 · 全部速率/耗时为**本项目实测**（见 [test-log.md](test-log.md) / [setup-log.md](setup-log.md)），
 > API 价格为当日官方公开价。汇率按 $1 ≈ ¥7.2。
+>
+> ⚠️ **口径提示（2026-12-02）**：本文写作于 v0.2 时代（视频 2.9min/条）。v0.3/v0.4 起热跑已提速到
+> **~100s/条**（见下方「六、热跑速查」与 [test-log.md](test-log.md)），本文的 **API 对比结论不变**（更快=更省），
+> 但单条 CU 数字以「六」和 test-log 为准。
 
 ## 〇、换算基准：CU 的现金价值
 
@@ -71,7 +75,20 @@ API 价：百炼 z-image-turbo **$0.015/张（≈¥0.108）**（关提示词改�
 - MiniMax H3 API：768P ¥0.5/秒、2K ¥0.8/秒（2026-11 官方定价，腾讯新闻/知乎多方报道）
 - 百炼 z-image-turbo：https://help.aliyun.com/zh/model-studio/z-image-turbo（¥0.11/张 ≈ $0.015）
 - 百炼价格总表：https://www.alibabacloud.com/help/zh/model-studio/model-pricing
-- 本项目实测：`docs/test-report.md`（出片速率/冷启动）、`docs/setup-log.md`（费率实录）
+- 本项目实测：[`test-log.md`](test-log.md)（出片速率/冷启动）、[`setup-log.md`](setup-log.md)（费率实录）
+
+## 六、热跑速查（实测，v0.2.1 口径 · A100 5.4 CU/h）
+
+> 余额唯一权威口径：`colab usage`（CLI 原生支持；估算仅供过程参考，idle 挂机烧 CU 不可忽视）。
+
+| 项 | 数据 |
+|---|---|
+| **生图便宜档** | **qwen21t × L4 21s ≈ 0.01 CU/条** · zimage × T4 53s ≈ 0.02 CU/条 |
+| 视频热跑 | pika ~102-107s（t2v/ref2v）· turbo4 fl2v 92s ≈ 0.14-0.20 CU/条 |
+| 竖屏长镜头 ref2v | 8-13s/条：384×704 草稿档 39-90s · **768×1344 HD 档 3.5-8min**（294帧 ≈ 0.6 CU）|
+| 全新冷启动 | A100 视频站 ≈1.2 CU（裸 VM 7.5min + load 85GB 6.5min）· T4/L4 生图站 ≈0.4-0.5 CU |
+| 换配方（盘上已有） | ~1-3min ≈ 0.1 CU |
+| 生图(A100) | t2i 1024² 95s / 编辑 16s（缓存命中） |
 
 > ⚠️ 价格会变，本文只保证 2026-11-20 时点；重算时改上面四个数字即可：
 > A100 费率 5.4、T4 费率 1.15、API 视频 ¥0.5/秒、API 生图 ¥0.108/张。
