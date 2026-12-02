@@ -1,6 +1,22 @@
 # TODO — H3 工具线
 
-> 最后更新：2026-11-24 · 状态：`[ ]` 待办 · `[~]` 进行中 · `[x]` 完成
+> 最后更新：2026-12-01 · 状态：`[ ]` 待办 · `[~]` 进行中 · `[x]` 完成
+
+---
+
+## 🎞️ 视频超分线（2026-12-01 调研立项，规划待实施）
+
+> 详细调研与技术方案见：[`research/video-super-resolution.md`](research/video-super-resolution.md)  
+> 目标：低清快速出片（Kaggle 480p / Colab 384×704）→ 选定终版镜头 → 超分 2×~3× 到 1080p/2K，省算力同时把 Kaggle/草稿档拉到正式交付画质。  
+> 核心候选：**FlashVSR v1.1**（CVPR 2026，1-step 流式，快，有本机 Apple Silicon **MLX** 移植）+ **SeedVR2 3B/7B**（ICLR 2026，1-step DiT，画质天花板，Colab **L4 24GB** 跑 FP8/INT8 最稳）。
+
+| # | 阶段 | 内容 | 依赖 |
+|---|---|---|---|
+| 0 | `[ ]` 基准样片与验收表 | 挑 3 条代表 H3 视频（480p 人脸对白 / 480p 复杂运动 / 768p HD 档），定 6 维对比表（人脸保真/纹理/时序闪烁/色偏/耗时/成本） | 无 |
+| 1 | `[ ]` 本机 M4 × FlashVSR MLX 冒烟 | 本机 M4 32GB 跑通 `mlx-community/FlashVSR-v1.1-bf16`（`mlx-flashvsr-swift`），实测 3 条样片耗时、内存峰值与画质 | 0 |
+| 2 | `[ ]` Colab L4 × SeedVR2 标杆评测 | L4 跑通 SeedVR2 3B INT8/FP8 vs 7B FP8（并顺测 L4 FlashVSR），同帧拼图盲测 + 记 CU 账单 | 0（可与 1 并行） |
+| 3 | `[ ]` 选型收敛与 `h3ctl` 集成 | 拍板单档或双档（本地快跑 + L4 精修）；接入 `h3ctl upscale`（自动 ffmpeg 无损回混原音轨 + 批量目录 + 档案 gate） | 1/2 |
+| 4 | `[ ]` Kaggle T4 线评估（可选） | 仅在大批量 0 CU 诉求下评估 T4 `sm_75` 兼容（无 BF16/FP8，Block-Sparse-Attention 需验证回退） | 3 |
 
 ---
 

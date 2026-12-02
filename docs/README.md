@@ -10,7 +10,11 @@
 - `data/credits.md` — 订阅与 CU 说明
 - `data/setup-log.md` — 搭建坑实录（①-㉘）
 
+## research/ — 预研与方案设计
+- `research/video-super-resolution.md` — **视频超分（VSR）技术调研与落地方案**（FlashVSR v1.1 MLX 本机线 / SeedVR2 Colab L4 线 / Kaggle T4 约束与分阶段路线图）
+
 ## 根
+- `TODO.md` — 待办路线图（视频超分线 / Kaggle 生图线 / 视频线遗留）
 - `CHANGELOG.md` — 版本变更（0.1.1 = v0.3/v0.4 开发线合入；0.1.2 = 生图便宜档 zimage/qwen21t 复活）
 
 ## archive/ — 历史归档
