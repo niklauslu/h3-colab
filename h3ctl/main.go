@@ -39,7 +39,7 @@ const usage = `h3ctl — H3 生产管线控制端 v` + version + `
   h3ctl switch <档案> [会话]           同 VM 热切换权重档案(免重建, 共享 TE/VAE 不重拉)
   h3ctl down [会话]                    收工: 停隧道 + 释放 runtime
   h3ctl logs [会话] -n 30              VM 侧日志直出(setup|comfy|api|err|daemon|all)
-  h3ctl kaggle <子命令>              Kaggle T4×2 H3 批处理线(gen/status/logs/output/quota/list)
+  h3ctl kaggle <子命令>              Kaggle T4×2 批处理线(gen/image/status/logs/output/quota/list)
                                        --follow 持续跟踪; h3ctl -v <命令> 开 DEBUG
   h3ctl dashboard [--port 18080]     本地 Web 实时看板(Kaggle 批处理线 + Colab VM 线, 只读)
                                        [--jobs X.json] 显式盯某清单 | --slug 盯某 kernel | --no-open

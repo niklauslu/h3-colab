@@ -44,7 +44,7 @@ Sugar  h3ctl up <profile> [session]             = vm + load one-shot
 | `zimage` | T4 | Cheapest image · Z-Image-Turbo 6B | t2i hot 53 s |
 | `h3core` | A100 | Shared base preload | — |
 | `h3tao` | A100 | fl2v experiment (shelved) | — |
-| `vsr` | L4 | Video super-resolution · SeedVR2 3B (480p→1080p, audio remux) | `h3ctl upscale` |
+| `vsr` | L4 | Video super-resolution · SeedVR2 3B (480p→1080p, audio remux; T4 2× full-clip tested, L4 production pending) | `h3ctl upscale` |
 
 **Routing**: t2v → pika · fl2v → turbo 4-step · ref2v → pika · image/CJK/edit → qwen21t × L4 (cheapest) · fallbacks h3image × A100 / zimage × T4
 
@@ -86,6 +86,7 @@ Kaggle batch line: **[kaggle/README.md](kaggle/README.md)**
 | [`docs/data/credits.md`](docs/data/credits.md) | upstream credits & attribution |
 | [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) | **Capability matrix**: Colab/Kaggle × image/video/upscale, with entry points |
 | [`docs/research/video-super-resolution.md`](docs/research/video-super-resolution.md) | VSR research & staged rollout plan (FlashVSR MLX / SeedVR2 L4) |
+| [`docs/data/vsr-benchmark.md`](docs/data/vsr-benchmark.md) | VSR benchmark (T4 2× 124 frames: timing / cost / output verification) |
 | [`.workbuddy/skills/h3-vsr/SKILL.md`](.workbuddy/skills/h3-vsr/SKILL.md) | Agent skill: upscale video to 1080p in one command (`h3ctl upscale`) |
 | [`docs/TODO.md`](docs/TODO.md) | roadmap |
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | release notes |

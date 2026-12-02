@@ -466,6 +466,7 @@ const CAP_LABEL = { video: '生视频', image: '生图', vsr: '视频超分' };
 const CAP_CMD = {
   kaggle: {
     video: 'h3ctl kaggle gen --name demo --prompt-file prompt.txt --resolution 480p --aspect 9:16',
+    image: 'h3ctl kaggle image --profile zimage --name demo --prompt "a red panda, studio light" --seed 42',
   },
   colab: {
     video: 'h3ctl gen --mode t2v --prompt "an orange cat running through snow" --seed 42 --name demo',
@@ -637,8 +638,8 @@ function renderKaggle(k) {
   const cap = capFilter.kaggle;
   const planned = cap !== 'all' && ((STATE.capabilities || []).find(c => c.platform === 'kaggle' && c.capability === cap) || {}).status === 'planned';
   $('k-planned').hidden = !planned;
-  if (planned) $('k-planned').innerHTML = `<b>${esc(CAP_LABEL[cap] || cap)}：规划中</b><br>当前 Kaggle T4×2 线仅支持生视频；该能力尚未实现，详见 docs/CAPABILITIES.md。`;
-  if (cap !== 'all' && !planned) active = null; // Kaggle 现有任务均为生视频
+  if (planned) $('k-planned').innerHTML = `<b>${esc(CAP_LABEL[cap] || cap)}：规划中</b><br>当前 Kaggle T4×2 线支持生视频与生图；该能力尚未实现，详见 docs/CAPABILITIES.md。`;
+  if (cap !== 'all' && (planned || (active && (active.capability || 'video') !== cap))) active = null;
   $('k-empty').hidden = !!active;
   $('k-sec').hidden = !active;
   $('hist-bar').hidden = all.length === 0;
@@ -669,14 +670,16 @@ function heroCard(r) {
   const slugHtml = r.frozen
     ? `<span class="slug">${esc(r.slug)}</span>`
     : `<span class="slug"><a href="https://www.kaggle.com/code/${esc(r.slug)}" target="_blank" rel="noreferrer">${esc(r.slug)}</a></span>`;
+  const capTag = CAP_LABEL[r.capability || 'video'] || '生视频';
+  const profTag = r.profile ? ` · ${r.profile}` : '';
   const html = `
     <div>
-      <div class="k">${runBadge(r)}${slugHtml}</div>
+      <div class="k">${runBadge(r)}<span class="badge info">${esc(capTag + profTag)}</span>${slugHtml}</div>
       <div class="meta">
         <span>机型 <b>T4 × 2</b></span>
         <span>已运行 <b class="num">${hum(r.elapsed_sec)}</b></span>
         ${r.timeout ? `<span>timeout 上限 <b class="num">${r.timeout}s</b></span>` : ''}
-        <span>参考图 <b>${r.refs || 0} 张 · Dataset 挂载</b></span>
+        ${(r.refs || (r.capability || 'video') === 'video') ? `<span>参考图 <b>${r.refs || 0} 张</b></span>` : ''}
       </div>
     </div>
     <div class="count">
@@ -690,16 +693,21 @@ function heroCard(r) {
   return { key: r.slug, sig: JSON.stringify([r.status, done, failed, total, r.avg_s, r.eta_sec, r.elapsed_sec, r.frozen, r.trunc, r.summary, runJob ? runJob.pct : 0]), cls: 'hero' + (r.frozen ? ' frozen' : ''), html };
 }
 function kagCard(j) {
-  const dur = `${j.duration || '?'}s · ${j.frames || '?'}f`;
-  const meta = JSON.stringify([j.state, j.preview, j.mp4, j.size_b, j.done_at, j.start_at, j.pct, j.est_s, j.elapsed_s, j.err_text]);
+  const isImage = (j.capability || 'video') === 'image';
+  const dur = isImage
+    ? `${j.width || 1024}×${j.height || 1024}${j.mode === 'edit' ? ' · edit' : ' · 1 张'}`
+    : `${j.duration || '?'}s · ${j.frames || '?'}f`;
+  const meta = JSON.stringify([j.capability, j.state, j.preview, j.mp4, j.size_b, j.done_at, j.start_at, j.pct, j.est_s, j.elapsed_s, j.err_text, j.width, j.height]);
   let html = '';
   if (j.state === 'done') {
-    // 冻结历史 run 可能无缓存预览(mp4 已不在产物 Dataset 顶层) → 时钟占位; 有缓存仍可点开审片
+    // 生图点开直看原图(preview), 视频点开看缓存 mp4 审片
     const top = `<span class="top"><span class="chip st-done">✓ ${Math.round(j.elapsed_s)}s</span>${j.size_b ? `<span class="chip">${mb(j.size_b)}</span>` : ''}</span>`;
+    const href = isImage ? (j.preview ? `/preview?f=${encodeURIComponent(j.preview)}` : '') : (j.mp4 ? `/preview?f=${encodeURIComponent(j.mp4)}` : '');
+    const tip = isImage ? '点开看原图' : '点开审片';
     const thumb = (j.preview || j.mp4)
-      ? (j.mp4
-        ? `<a class="thumb" href="/preview?f=${encodeURIComponent(j.mp4)}" target="_blank" rel="noreferrer" title="点开审片">${pvImg(j.preview, j.name)}${top}</a>`
-        : `<div class="thumb">${pvImg(j.preview, j.name)}${top}</div>`)
+      ? (href
+        ? `<a class="thumb" href="${href}" target="_blank" rel="noreferrer" title="${tip}">${pvImg(j.preview, j.name, isImage ? 'image' : 'video')}${top}</a>`
+        : `<div class="thumb">${pvImg(j.preview, j.name, isImage ? 'image' : 'video')}${top}</div>`)
       : `<div class="thumb"><span class="ph">${CLOCK_SVG}${esc(j.name)}</span>${top}</div>`;
     html = `${thumb}
       <div class="info">

@@ -24,13 +24,17 @@ import (
 // cmdKaggle — 子命令分发
 func cmdKaggle(args []string) error {
 	if len(args) == 0 {
-		fmt.Print(`用法: h3ctl kaggle <子命令>   Kaggle T4×2 H3 批处理线(push → 轮询 → 拉产物, 零 CU 用 45h/周配额)
+		fmt.Print(`用法: h3ctl kaggle <子命令>   Kaggle T4×2 批处理线(push → 轮询 → 拉产物, 零 CU 用 45h/周配额)
 
-  gen        组 notebook 推送并跟踪到完成, 产物自动回本地
+  gen        视频批处理: 组 notebook 推送并跟踪到完成, 产物自动回本地
              --name N  --prompt-file F  --ref 图.jpg(≤3, fused)  --ref-names "谢临, 女主"
              --seed 42  --resolution 360p|480p|540p|720p  --aspect 9:16  --seconds 5
              --steps 4  --variant fused|pdmd|dmad|official  --jobs jobs.json(批量)
              --timeout N(kernel 执行上限秒数, 缺省按任务量自动估算)  --dry-run
+  image      生图批处理(ComfyUI 无头): 支持 zimage(t2i) / qwen21t(t2i|edit)
+             --profile zimage|qwen21t  --mode t2i|edit  --name N  --prompt "..." | --prompt-file F
+             --width 1024  --height 1024  --seed 42  --ref 画布.jpg [--ref 材料.jpg]
+             --jobs jobs.image.json(批量)  --timeout N  --dry-run
   status [slug]       最新运行状态(无参读 ~/.h3ctl/kaggle_state.json)
   logs [slug] [--follow]   运行日志(RUNNING 期平台返回空, 属正常)
   output [slug] [-p 目录]  拉取产物(429 自动退避)
@@ -42,6 +46,8 @@ func cmdKaggle(args []string) error {
 	switch sub {
 	case "gen":
 		return cmdKaggleGen(rest)
+	case "image":
+		return cmdKaggleImage(rest)
 	case "status":
 		fs := flag.NewFlagSet("kaggle status", flag.ExitOnError)
 		if err := fs.Parse(rest); err != nil {
@@ -128,7 +134,7 @@ func cmdKaggle(args []string) error {
 		fmt.Print(out)
 		return nil
 	default:
-		return fmt.Errorf("未知子命令 %q (可用: gen/status/logs/output/quota/list, 无参看帮助)", sub)
+		return fmt.Errorf("未知子命令 %q (可用: gen/image/status/logs/output/quota/list, 无参看帮助)", sub)
 	}
 }
 
@@ -405,7 +411,7 @@ func cmdKaggleGen(args []string) error {
 	full := user + "/" + slug
 	okf(kaggleMod, "已推送: https://www.kaggle.com/code/%s", full)
 	kaggleStateSave(kaggleState{Slug: full, Name: *name, PushedAt: time.Now().Format("2006-01-02 15:04:05"), Status: "QUEUED"})
-	dashSaveBoardState(*name, full, *jobsFile, *timeout, jobs) // 看板快照(state=当前 run, runs=历史; dashboard 启动读)
+	dashSaveBoardState(*name, full, *jobsFile, *timeout, jobs, "video", *variant) // 看板快照(state=当前 run, runs=历史; dashboard 启动读)
 
 	// ---- 轮询到终态 ----
 	t0 := time.Now()
@@ -791,8 +797,13 @@ func kagglePull(slug, dest string) (string, error) {
 		if ok, _ := r["ok"].(bool); !ok {
 			mark = "❌"
 		}
-		fmt.Printf("%s %-18s %vx%-4v %3vf %2vs seed %-5v %6.1fs  %s\n",
-			mark, r["name"], r["w"], r["h"], r["frames"], r["steps"], r["seed"], r["elapsed_s"], kaggleShortBase(r["path"]))
+		if capStr, _ := r["capability"].(string); capStr == "image" {
+			fmt.Printf("%s %-18s %vx%-4v %s/%s %2vs seed %-5v %6.1fs  %s\n",
+				mark, r["name"], r["w"], r["h"], r["profile"], r["mode"], r["steps"], r["seed"], r["elapsed_s"], kaggleShortBase(r["path"]))
+		} else {
+			fmt.Printf("%s %-18s %vx%-4v %3vf %2vs seed %-5v %6.1fs  %s\n",
+				mark, r["name"], r["w"], r["h"], r["frames"], r["steps"], r["seed"], r["elapsed_s"], kaggleShortBase(r["path"]))
+		}
 	}
 	return dest, nil
 }

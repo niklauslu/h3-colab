@@ -19,6 +19,7 @@
 
 ## research/ — 预研与方案设计
 - `research/video-super-resolution.md` — **视频超分（VSR）技术调研与落地方案**（FlashVSR v1.1 MLX 本机线 / SeedVR2 Colab L4 线 / Kaggle T4 约束与分阶段路线图）
+- `research/kaggle-image.md` — **Kaggle 生图线技术方案**（Go `h3ctl kaggle image` + ComfyUI 无头批处理，覆盖 `zimage` / `qwen21t` 与 Web Dashboard）
 - `.workbuddy/skills/h3-vsr/SKILL.md` — **agent skill**：把视频超分到 1080p 的唯一入口是 `h3ctl upscale`（`scripts/vsr_seedvr2_colab.py` 仅为验证脚本）
 
 ## assets/ — 图片素材

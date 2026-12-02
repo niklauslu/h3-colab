@@ -29,7 +29,7 @@
 
 ---
 
-## 🎞️ 视频超分线（2026-12-01 调研立项，规划待实施）
+## 🎞️ 视频超分线（2026-12-01 调研立项；12-02 T4 2×全片实测 + Go 入口落地，L4/A100 生产档后续）
 
 > 详细调研与技术方案见：[`research/video-super-resolution.md`](research/video-super-resolution.md)  
 > 目标：低清快速出片（Kaggle 480p / Colab 384×704）→ 选定终版镜头 → 超分 2×~3× 到 1080p/2K，省算力同时把 Kaggle/草稿档拉到正式交付画质。  
@@ -37,32 +37,24 @@
 
 | # | 阶段 | 内容 | 依赖 |
 |---|---|---|---|
-| 0 | `[~]` 基准样片与验收表 | 已有 `test.mov`（ProRes 768×448/124帧/带音轨）转 H.264 后开测；仍缺 480p 人脸对白与 480p 复杂运动两条代表片 | 无 |
+| 0 | `[x]` 基准样片与验收表 | `test.mov` 转 H.264 完成，124 帧全片跑通并校验产物（见 `data/vsr-benchmark.md`）；仍缺 480p 人脸对白与 480p 复杂运动两条代表片 | 无 |
 | 1 | `[ ]` 本机 M4 × FlashVSR MLX 冒烟 | 本机 M4 32GB 跑通 MLX 移植，实测速度；本轮优先云端故暂缓 | 0 |
-| 2 | `[~]` Colab SeedVR2 标杆评测 | L4/A100 分配 503，T4 实测 GGUF Q4 跑通但慢；待 L4/A100 恢复后补 3B FP8 vs 7B 对比与 CU 账单 | 0 |
+| 2 | `[~]` Colab SeedVR2 标杆评测 | T4 兼容档已完成（2×/124帧/2h24min，实测数据见 `data/vsr-benchmark.md`）；L4/A100 分配 503，待恢复后补 3B FP8 vs 7B 对比 | 0 |
 | 3 | `[~]` 选型收敛与 `h3ctl` 集成 | **已落地**：`vsr` 档案 + 机型 gate + `h3ctl upscale`（批量/回混音轨/看板）+ `h3-vsr` agent skill；待 L4/A100 实机验收后拍板单档/双档 | 1/2 |
 | 4 | `[ ]` Kaggle T4 线评估（可选） | T4 × Colab 已验证可行（需 GGUF Q4+BlockSwap+tiling）；Kaggle 线尚未评估 | 3 |
 
 ---
 
-## 🎨 Kaggle 生图线（2026-11-24 拍板，只做规划不实施）
+## 🎨 Kaggle 生图线（2026-11-24 拍板；2026-12-02 Go `h3ctl` + ComfyUI + 看板落地）
 
-> 目标：短剧设定板/分镜首帧/角色多视角等图片素材，在 Kaggle T4×2 批量出图（零 CU，45h GPU 时/周配额）。
-> 引擎候选：**z-image-turbo**（Colab 侧 v0.1.2 已在 T4 跑通，热 53s≈0.02CU）或
-> **qwen-image-2.1-turbo**（Colab 侧 L4 跑通，21s≈0.01CU，中文文字零错字+透明 RGBA+多参考+标记式局部编辑）。
-> 视频线（`85cbb32`）趟平的工程——notebook 组装、外推钩子、批量清单、坑清单——全部可复用。
+> 目标：短剧设定板/分镜首帧/角色多视角/局部编辑等图片素材，在 Kaggle T4×2 批量出图（零 CU，45h GPU 时/周配额）。
+> 架构定案（见 [`research/kaggle-image.md`](research/kaggle-image.md)）：**Go `h3ctl kaggle image` 一等公民** + **Kaggle 远端无头 ComfyUI 通用批处理**（`127.0.0.1:8188`，放 `/kaggle/tmp/`），一套薄 runner 同时覆盖 **`zimage`**（6B）与 **`qwen21t`**（20B INT8，t2i + edit/多参考/中文/RGBA），直接复用仓库 `workflows/*_api.json`、参考图注入、逐条 Dataset 外推、自动补做与 Web Dashboard。
 
-| # | 阶段 | 内容 | 依赖 |
+| # | 阶段 | 内容 | 状态 |
 |---|---|---|---|
-| 1 | z-image-turbo × T4 调研 | T4 兼容已实锤（Colab T4 跑通）；定 **ComfyUI 栈 vs 裸推理**、HF 权重获取链、T4×2 双卡是否利用（生图单模型大概率单卡够） | 无 |
-| 2 | qwen-image-2.1-turbo × T4 评估 | Colab 上是 L4(24GB) 跑的：T4 15GB 单卡显存能否装下/需否双卡切分；中文文字/RGBA/多参考/局部编辑四能力保留验证 | 无（可与 1 并行） |
-| 3 | 批处理引擎 | fork 视频线 `run_batch(jobs.json)` 模式：逐条生成落盘 + 逐条外推钩子复用；图小（几个 GB）固定开销预计 1-2min | 1/2 定型 |
-| 4 | h3ctl 生图命令 | `h3ctl kaggle` 加 `--kind image` 或独立子命令；notebook 组装/外推/清理全套复用 | 3 |
-| 5 | 冒烟实测 | 单张耗时/质量验收/配额账（45h/周能出多少张，预期远超视频线）；与 Colab 生图（0.01-0.02CU/张）成本对比 | 4 |
-| 6 | 短剧接入 | EP02+ 素材批量出图：设定板/分镜首帧/角色多视角；接 h3-prompt-writing 工作流 | 5 |
-
-**选型判据（阶段 1/2 收敛时用）**：短剧主要吃「角色/场景一致性 + 中文文字正确 + 竖屏 9:16」→
-qwen-image-2.1 的中文/RGBA/多参考是加分项，z-image 速度是加分项；两者都过 T4 显存关才能进阶段 3。
+| 1 | `h3ctl kaggle image` + Web Dashboard | Go 命令、ComfyUI 无头 notebook 组装（`zimage`/`qwen21t` t2i+edit）、自动补做、Dashboard 能力筛选/PNG 直出预览/复制命令 | `[x]` |
+| 2 | Kaggle T4 实机冒烟 | `zimage` 与 `qwen21t`（t2i + edit）实机跑通：记录单张耗时、显存、中文文字/编辑质量，与 Colab（0.01–0.02 CU/张）做成本对比 | `[ ]` |
+| 3 | T4×2 双卡并行 + 短剧接入 | 双端口（8188/8189）分片并行提速；接入 EP02+ 设定板/分镜首帧批量出图 | `[ ]` |
 
 ---
 

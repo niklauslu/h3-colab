@@ -7,6 +7,13 @@
 
 # Changelog
 
+## [未发布] — Kaggle 生图线落地（Go `h3ctl kaggle image` + ComfyUI + 看板）
+
+- **架构收口**：以 Go `h3ctl kaggle image` 为唯一控制入口，远端采用 **ComfyUI 无头批处理**（`127.0.0.1:8188`，装在 `/kaggle/tmp/`），一套薄 runner 同时覆盖 `zimage`（6B t2i）与 `qwen21t`（20B INT8，t2i + edit 多参考），直接复用仓库 `workflows/*_api.json` 与 Colab 同源权重（`Comfy-Org/*`），不再维护独立手工 Python 模板。
+- **新增 · `h3ctl/kaggle_image.go`**：支持 `--profile zimage|qwen21t`、`--mode t2i|edit`、`--ref`（复用 inline/dataset 自动切换）、`--jobs` 批量、自动 timeout、逐条 Dataset 外推、缺失条自动补做与 `--dry-run`。
+- **Web Dashboard 打通**：`dashboard.go` + `dashboard.html` 支持 Kaggle 生图 `capability="image"` / `profile` / 尺寸字段、PNG 静帧预览直出（`Still: true`，点开看原图）、能力筛选条与一键复制命令。
+- **文档同步**：更新 `docs/research/kaggle-image.md`、`docs/TODO.md`、`docs/CAPABILITIES.md`、`kaggle/README.md` 与示例清单 `kaggle/jobs.image.example.json`。
+
 ## [未发布] — 看板能力化（平台 × 能力一以贯之）
 
 - **背景**：能力口径定为「平台（Colab/Kaggle）× 能力（生图/生视频/超分）」；`docs/CAPABILITIES.md` 为单一事实源。数据模型与筛选条先行落地（未提交），本轮补齐观测链的最后一公里。
@@ -24,6 +31,7 @@
 - **新增** `h3api.py` `mode=upscale`：豁免 prompt/seconds 生成校验，独立引擎后台执行、`vsr_work/<job>` 落盘 progress/result，产物注册进 ComfyUI/output 复用 `/result` + `/files` 下载链路；看板对 upscale 任务跳过生成帧格点折算。
 - **新增** 项目级 agent skill `.workbuddy/skills/h3-vsr/SKILL.md`：触发词、机型/参数速查、失败排查；明确 `scripts/vsr_seedvr2_colab.py` 仅为验证脚本，不在新流程调用。
 - **文档**：agent-manual / cookbook / 中英 README / docs README / TODO 同步；`scripts/vsr_seedvr2_colab.py` 保留作冒烟验证，不再作为用户入口。
+- **实测（2026-12-02，T4 兼容档）**：`test.mov` 124 帧全片 2× 超分跑通。L4/A100 分配 503 后降级 T4 + GGUF Q4_K_M + BlockSwap16 + 512 tile；短边 1080 首轮 OOM，降 896 后完成（1536×896 / 24fps / 124帧 / 5.17s，AAC 音轨回混）。总耗时 8637s（2h24min，约 0.014fps），CU 消耗约 3.37。数据见 `docs/data/vsr-benchmark.md`；结论：T4 仅作兼容验证，生产仍走 L4/A100 FP8。
 
 ## [0.2.1] - 2026-12-02
 

@@ -1,7 +1,8 @@
 # 视频超分（VSR）技术调研与落地方案
 
-> 立项日期：2026-12-01 · 状态：调研完成，待分阶段实验与实现  
-> 适用范围：`h3-colab` 短剧视频生产管线（Kaggle T4×2 / Colab L4·A100 / 本机 Apple M4 32GB）
+> 立项日期：2026-12-01 · 状态：调研完成；**T4 2× 全片实测通过 + `h3ctl upscale` 已落地**（2026-12-02），L4/A100 生产档后续验收  
+> 适用范围：`h3-colab` 短剧视频生产管线（Kaggle T4×2 / Colab L4·A100 / 本机 Apple M4 32GB）  
+> 实测数据见 [`../data/vsr-benchmark.md`](../data/vsr-benchmark.md)（124 帧 / 1536×896 / 8637s / CU≈3.37，T4 GGUF Q4）。
 
 ---
 

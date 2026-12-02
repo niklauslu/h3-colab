@@ -1,4 +1,10 @@
-# Kaggle T4×2 · H3 视频批处理线
+# Kaggle T4×2 · H3 批处理线（视频 + 生图）
+
+> **生图线（2026-12-02）**：统一走 Go 入口 `h3ctl kaggle image --profile zimage|qwen21t`（ComfyUI 无头批处理，支持 t2i/edit 与 Web Dashboard 静帧预览）。
+> 批量示例见 `jobs.image.example.json`，技术方案见 [`docs/research/kaggle-image.md`](../docs/research/kaggle-image.md)。
+> 下方主体是已交付的视频线文档。
+
+---
 
 > 推理引擎 = **Wan2GP**（DeepBeepMeep）的张量并行 H3 路径，fork 自
 > [AIQUEST Academy 的 T4×2 notebook](https://www.kaggle.com/code/gattootv/minimax-h3-turbo-int8-video-audio-reuploaded)

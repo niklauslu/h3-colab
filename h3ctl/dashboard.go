@@ -76,11 +76,15 @@ type dashCapability struct {
 
 type dashJob struct {
 	Name       string  `json:"name"`
-	Capability string  `json:"capability"` // 能力维度: Kaggle 线恒为 video
+	Capability string  `json:"capability"` // 能力维度: video | image
+	Profile    string  `json:"profile"`    // zimage | qwen21t | fused 等
+	Mode       string  `json:"mode"`       // t2i | edit | ""
 	Seed       int64   `json:"seed"`
 	Duration   string  `json:"duration"`
 	Resolution string  `json:"resolution"`
 	Aspect     string  `json:"aspect"`
+	Width      int     `json:"width"`
+	Height     int     `json:"height"`
 	Frames     int     `json:"frames"`
 	State      string  `json:"state"` // done|failed|running|queued
 	ElapsedS   float64 `json:"elapsed_s"`
@@ -90,7 +94,7 @@ type dashJob struct {
 	StartAt    string  `json:"start_at"` // running: 推算开始时刻 HH:MM
 	Pct        float64 `json:"pct"`      // running: 估进度(自推算开始/本条估时长)
 	EstS       float64 `json:"est_s"`    // running: 本条估总时长(帧数折算条均)
-	Preview    string  `json:"preview"`  // jpg 相对缓存路径(/preview/ 直出)
+	Preview    string  `json:"preview"`  // jpg/png 相对缓存路径(/preview/ 直出)
 	Mp4        string  `json:"mp4"`      // 缓存 mp4 相对路径(点开审片)
 }
 
@@ -98,6 +102,8 @@ type dashJob struct {
 type kaggleRun struct {
 	Slug       string    `json:"slug"`
 	Name       string    `json:"name"`
+	Capability string    `json:"capability"` // video | image
+	Profile    string    `json:"profile"`    // zimage | qwen21t | fused 等
 	PushedAt   string    `json:"pushed_at"`
 	Timeout    int       `json:"timeout"` // kernel 执行上限秒(gen 推送时记录)
 	Refs       int       `json:"refs"`    // 参考图张数(unique)
@@ -344,25 +350,29 @@ func dashRelPreview(abs string) string {
 
 // ---------- gen 侧状态文件 ----------
 
-// dashBoardState — gen 推送后写给看板的当前 run 快照(剥掉 prompt/refs 只留元数据)
+// dashBoardState — gen/image 推送后写给看板的当前 run 快照(剥掉 prompt/refs 只留元数据)
 type dashBoardState struct {
-	Slug     string           `json:"slug"`
-	Name     string           `json:"name"`
-	PushedAt string           `json:"pushed_at"`
-	Timeout  int              `json:"timeout"`
-	Refs     int              `json:"refs"` // 参考图 unique 张数
-	JobsFile string           `json:"jobs_file"`
-	Jobs     []map[string]any `json:"jobs"`
+	Slug       string           `json:"slug"`
+	Name       string           `json:"name"`
+	Capability string           `json:"capability"` // video | image
+	Profile    string           `json:"profile"`    // zimage | qwen21t | fused 等
+	PushedAt   string           `json:"pushed_at"`
+	Timeout    int              `json:"timeout"`
+	Refs       int              `json:"refs"` // 参考图 unique 张数
+	JobsFile   string           `json:"jobs_file"`
+	Jobs       []map[string]any `json:"jobs"`
 }
 
 // dashRunMeta — run 历史(补做 kernel 接棒后, 老 run 冻结成阶段卡)
 type dashRunMeta struct {
-	Slug     string `json:"slug"`
-	Name     string `json:"name"`
-	PushedAt string `json:"pushed_at"`
-	Timeout  int    `json:"timeout"`
-	Refs     int    `json:"refs"`
-	Total    int    `json:"total"`
+	Slug       string `json:"slug"`
+	Name       string `json:"name"`
+	Capability string `json:"capability"` // video | image
+	Profile    string `json:"profile"`
+	PushedAt   string `json:"pushed_at"`
+	Timeout    int    `json:"timeout"`
+	Refs       int    `json:"refs"`
+	Total      int    `json:"total"`
 }
 
 func dashBoardStateLoad() (dashBoardState, bool) {
@@ -389,25 +399,38 @@ func dashRunsLoad() []dashRunMeta {
 	return runs
 }
 
-// dashSaveBoardState — kaggle gen 推送成功后调用(见 kaggle_gen.go):
+// dashSaveBoardState — kaggle gen/image 推送成功后调用:
 // 覆写 dashboard_state.json(当前 run) + 追加 dashboard_runs.json(run 历史, 补做接棒用)
-func dashSaveBoardState(name, slug, jobsFile string, timeout int, jobs []map[string]any) {
+func dashSaveBoardState(name, slug, jobsFile string, timeout int, jobs []map[string]any, capability, profile string) {
+	if capability == "" {
+		capability = "video"
+	}
 	refs := map[string]bool{}
 	slim := make([]map[string]any, 0, len(jobs))
 	for _, j := range jobs {
-		dur, _ := j["duration"].(string)
-		slim = append(slim, map[string]any{
-			"name": j["name"], "seed": j["seed"], "duration": dur,
-			"resolution": j["resolution"], "aspect": j["aspect"], "steps": j["steps"],
-			"frames": kaggleFramesOf(dur),
-		})
+		item := map[string]any{
+			"name": j["name"], "seed": j["seed"], "steps": j["steps"],
+			"capability": capability, "profile": profile,
+		}
+		if capability == "image" {
+			item["mode"] = j["mode"]
+			item["width"] = j["width"]
+			item["height"] = j["height"]
+		} else {
+			dur, _ := j["duration"].(string)
+			item["duration"] = dur
+			item["resolution"] = j["resolution"]
+			item["aspect"] = j["aspect"]
+			item["frames"] = kaggleFramesOf(dur)
+		}
+		slim = append(slim, item)
 		for _, r := range kaggleRefsOf(j) {
 			refs[filepath.Base(r)] = true
 		}
 	}
 	pushedAt := time.Now().Format("2006-01-02 15:04:05")
-	st := dashBoardState{Slug: slug, Name: name, PushedAt: pushedAt, Timeout: timeout,
-		Refs: len(refs), JobsFile: jobsFile, Jobs: slim}
+	st := dashBoardState{Slug: slug, Name: name, Capability: capability, Profile: profile,
+		PushedAt: pushedAt, Timeout: timeout, Refs: len(refs), JobsFile: jobsFile, Jobs: slim}
 	if b, err := json.MarshalIndent(st, "", "  "); err == nil {
 		os.MkdirAll(h3ctlDir(), 0o755)
 		os.WriteFile(filepath.Join(h3ctlDir(), "dashboard_state.json"), b, 0o644)
@@ -415,8 +438,8 @@ func dashSaveBoardState(name, slug, jobsFile string, timeout int, jobs []map[str
 	// runs 历史追加(软上限 dashRunsCap=100, 超过丢最旧 —— 历史页分页展示用,
 	// 上限防 dashboard_runs.json 随 gen 次数无界膨胀; 与看板侧 dashAssembleRuns 同一口径)
 	runs := dashRunsLoad()
-	runs = append(runs, dashRunMeta{Slug: slug, Name: name, PushedAt: pushedAt,
-		Timeout: timeout, Refs: len(refs), Total: len(jobs)})
+	runs = append(runs, dashRunMeta{Slug: slug, Name: name, Capability: capability, Profile: profile,
+		PushedAt: pushedAt, Timeout: timeout, Refs: len(refs), Total: len(jobs)})
 	if len(runs) > dashRunsCap {
 		runs = runs[len(runs)-dashRunsCap:]
 	}
@@ -426,13 +449,25 @@ func dashSaveBoardState(name, slug, jobsFile string, timeout int, jobs []map[str
 }
 
 func dashJobFromMap(j map[string]any) dashJob {
+	capStr := fstr(j, "capability")
+	if capStr == "" {
+		capStr = "video"
+	}
 	dur, _ := j["duration"].(string)
-	d := dashJob{Name: fstr(j, "name"), Capability: "video", Duration: dur,
-		Resolution: fstr(j, "resolution"), Aspect: fstr(j, "aspect"), State: "queued"}
-	if f, ok := j["frames"].(float64); ok && f > 0 {
-		d.Frames = int(f)
-	} else if dur != "" {
-		d.Frames = kaggleFramesOf(dur)
+	d := dashJob{Name: fstr(j, "name"), Capability: capStr, Profile: fstr(j, "profile"), Mode: fstr(j, "mode"),
+		Duration: dur, Resolution: fstr(j, "resolution"), Aspect: fstr(j, "aspect"), State: "queued"}
+	if w := fnum(j["width"]); w > 0 {
+		d.Width = int(w)
+	}
+	if h := fnum(j["height"]); h > 0 {
+		d.Height = int(h)
+	}
+	if capStr != "image" {
+		if f, ok := j["frames"].(float64); ok && f > 0 {
+			d.Frames = int(f)
+		} else if dur != "" {
+			d.Frames = kaggleFramesOf(dur)
+		}
 	}
 	if s, ok := j["seed"].(float64); ok {
 		d.Seed = int64(s)
@@ -473,13 +508,13 @@ func cmdDashboard(args []string) error {
 	}
 	os.MkdirAll(previewRoot(), 0o755)
 
-	// 能力目录: 与 docs/CAPABILITIES.md 同步。Kaggle 生图/超分只是规划, 不造数据。
+	// 能力目录: 与 docs/CAPABILITIES.md 同步。Kaggle 超分未评估, 不造数据。
 	dash.caps = []dashCapability{
 		{"colab", "video", "ready", "生视频", "h3pika / h3turbo / h3omni"},
 		{"colab", "image", "ready", "生图", "zimage / qwen21t / h3image"},
 		{"colab", "vsr", "ready", "视频超分", "vsr 档案 · h3ctl upscale"},
 		{"kaggle", "video", "ready", "生视频", "T4×2 H3 批处理线"},
-		{"kaggle", "image", "planned", "生图", "规划中 · docs/TODO.md"},
+		{"kaggle", "image", "ready", "生图", "ComfyUI 批处理 · zimage / qwen21t"},
 		{"kaggle", "vsr", "planned", "视频超分", "未评估 · docs/TODO.md"},
 	}
 
@@ -545,10 +580,21 @@ func cmdDashboard(args []string) error {
 
 // dashRunFromState — dashboard_state.json → active run
 func dashRunFromState(st dashBoardState) kaggleRun {
-	r := kaggleRun{Slug: st.Slug, Name: st.Name, PushedAt: st.PushedAt,
-		Timeout: st.Timeout, Refs: st.Refs, Jobs: []dashJob{}}
+	capStr := st.Capability
+	if capStr == "" {
+		capStr = "video"
+	}
+	r := kaggleRun{Slug: st.Slug, Name: st.Name, Capability: capStr, Profile: st.Profile,
+		PushedAt: st.PushedAt, Timeout: st.Timeout, Refs: st.Refs, Jobs: []dashJob{}}
 	for _, j := range st.Jobs {
-		r.Jobs = append(r.Jobs, dashJobFromMap(j))
+		dj := dashJobFromMap(j)
+		if dj.Capability == "" {
+			dj.Capability = capStr
+		}
+		if dj.Profile == "" {
+			dj.Profile = st.Profile
+		}
+		r.Jobs = append(r.Jobs, dj)
 	}
 	r.Total = len(r.Jobs)
 	return r
@@ -569,8 +615,12 @@ func dashAssembleRuns(runs []dashRunMeta, active kaggleRun, superseded *kaggleRu
 			seenActive = true
 			continue
 		}
-		out = append(out, kaggleRun{Slug: m.Slug, Name: m.Name, PushedAt: m.PushedAt,
-			Timeout: m.Timeout, Refs: m.Refs, Total: m.Total,
+		mCap := m.Capability
+		if mCap == "" {
+			mCap = "video"
+		}
+		out = append(out, kaggleRun{Slug: m.Slug, Name: m.Name, Capability: mCap, Profile: m.Profile,
+			PushedAt: m.PushedAt, Timeout: m.Timeout, Refs: m.Refs, Total: m.Total,
 			Jobs: []dashJob{}, Frozen: true, Status: "—", Summary: "已结束"})
 	}
 	if !seenActive {
@@ -847,6 +897,28 @@ func dashKagglePoll(activeSlug string, quotaTick int) error {
 		}
 		return ""
 	}
+	imgOfJob := func(j dashJob, r map[string]any) string {
+		if r != nil {
+			if p := kaggleShortBase(r["path"]); p != "" {
+				if _, ok := files[p]; ok {
+					return p
+				}
+			}
+		}
+		for _, ext := range []string{".png", ".jpg", ".jpeg", ".webp"} {
+			cand := fmt.Sprintf("%s_seed%d%s", j.Name, j.Seed, ext)
+			if _, ok := files[cand]; ok {
+				return cand
+			}
+		}
+		want := fmt.Sprintf("seed%d.", j.Seed)
+		for name := range files {
+			if strings.Contains(name, want) && dashStillImage(name) {
+				return name
+			}
+		}
+		return ""
+	}
 
 	// 4) batch_results.json(单文件下载; CLI 落盘名固定 batch_results.json, 拉回后归位为 per-run 名;
 	//    老版 CLI 会裹 <name>.zip, 两种都认)
@@ -905,11 +977,14 @@ func dashKagglePoll(activeSlug string, quotaTick int) error {
 		avgS = sumElapsed / float64(doneN)
 		avgFrames = float64(sumFrames) / float64(doneN)
 	}
-	jobEst := func(j dashJob) float64 { // 帧数折算的条估时长
+	jobEst := func(j dashJob) float64 { // 帧数折算的条估时长(生图直接用条均)
 		if avgS <= 0 {
+			if j.Capability == "image" {
+				return 90
+			}
 			return 600
 		}
-		if avgFrames > 0 && j.Frames > 0 {
+		if j.Capability != "image" && avgFrames > 0 && j.Frames > 0 {
 			return avgS * float64(j.Frames) / avgFrames
 		}
 		return avgS
@@ -933,23 +1008,43 @@ func dashKagglePoll(activeSlug string, quotaTick int) error {
 			if f := fnum(r["frames"]); f > 0 {
 				j.Frames = int(f)
 			}
+			if w := fnum(r["w"]); w > 0 {
+				j.Width = int(w)
+			}
+			if h := fnum(r["h"]); h > 0 {
+				j.Height = int(h)
+			}
 			if s := fnum(r["seed"]); s > 0 {
 				j.Seed = int64(s)
 			}
-			if mp4 := mp4OfSeed(j.Seed); mp4 != "" {
+			if j.Capability == "image" {
+				if img := imgOfJob(*j, r); img != "" {
+					j.SizeB = files[img].size
+					j.DoneAt = files[img].at
+				}
+			} else if mp4 := mp4OfSeed(j.Seed); mp4 != "" {
 				j.SizeB = files[mp4].size
 				j.DoneAt = files[mp4].at
 			}
 			if active && !dashSeen[activeSlug+":j:"+j.Name] {
 				dashSeen[activeSlug+":j:"+j.Name] = true
 				w.lastDoneAt = time.Now()
-				dash.event("kaggle", "ok", j.Name+" 完成 · "+dashHum(j.ElapsedS),
-					fmt.Sprintf("%s · %df · %s → 已推 Dataset",
-						resLabel(j.Resolution, j.Aspect), j.Frames, mbLabel(j.SizeB)))
+				if j.Capability == "image" {
+					dash.event("kaggle", "ok", j.Name+" 完成 · "+dashHum(j.ElapsedS),
+						fmt.Sprintf("%dx%d · %s → 已推 Dataset", j.Width, j.Height, mbLabel(j.SizeB)))
+				} else {
+					dash.event("kaggle", "ok", j.Name+" 完成 · "+dashHum(j.ElapsedS),
+						fmt.Sprintf("%s · %df · %s → 已推 Dataset",
+							resLabel(j.Resolution, j.Aspect), j.Frames, mbLabel(j.SizeB)))
+				}
 			}
 		} else {
 			j.State = "failed"
-			j.ErrText = truncate([]byte(fstr(r, "status")))
+			errTxt := fstr(r, "status")
+			if errTxt == "" {
+				errTxt = fstr(r, "error")
+			}
+			j.ErrText = truncate([]byte(errTxt))
 			if active && !dashSeen[activeSlug+":j:"+j.Name] {
 				dashSeen[activeSlug+":j:"+j.Name] = true
 				dash.event("kaggle", "bad", j.Name+" 失败", j.ErrText+"(终态后自动补做)")
@@ -966,8 +1061,13 @@ func dashKagglePoll(activeSlug string, quotaTick int) error {
 				w.runStart = w.lastDoneAt
 			}
 			w.prevRun = j.Name
-			dash.event("kaggle", "acc", j.Name+" 开始生成(推算)",
-				fmt.Sprintf("seed %d · %s · 估 %s", j.Seed, resLabel(j.Resolution, j.Aspect), dashHum(jobEst(*j))))
+			if j.Capability == "image" {
+				dash.event("kaggle", "acc", j.Name+" 开始生图(推算)",
+					fmt.Sprintf("seed %d · %dx%d · 估 %s", j.Seed, j.Width, j.Height, dashHum(jobEst(*j))))
+			} else {
+				dash.event("kaggle", "acc", j.Name+" 开始生成(推算)",
+					fmt.Sprintf("seed %d · %s · 估 %s", j.Seed, resLabel(j.Resolution, j.Aspect), dashHum(jobEst(*j))))
+			}
 		}
 		if !w.runStart.IsZero() {
 			j.StartAt = w.runStart.Format("15:04")
@@ -977,10 +1077,45 @@ func dashKagglePoll(activeSlug string, quotaTick int) error {
 		}
 	}
 
-	// 7) 预览: done 且 mp4 已外推 → 拉回缓存抽帧
+	// 7) 预览: done 且产物已外推 → 生图静帧直出 / 视频拉回抽帧
 	for idx := range run.Jobs {
 		j := &run.Jobs[idx]
-		if j.Seed <= 0 || j.State != "done" {
+		if j.State != "done" {
+			continue
+		}
+		key := "kaggle:" + activeSlug + ":" + j.Name
+		if j.Capability == "image" {
+			imgFile := imgOfJob(*j, doneByName[j.Name])
+			if imgFile == "" {
+				continue
+			}
+			if reg := dashPreviewLookup(key); reg != "" {
+				j.Preview = reg
+				continue
+			}
+			j.Preview = filepath.Join("kaggle-"+short, imgFile)
+			imgPath := filepath.Join(previewRoot(), "kaggle-"+short, imgFile)
+			name := j.Name
+			dashEnqueuePreview(previewReq{
+				Key: key, Jpg: imgPath, Still: true,
+				Label: fmt.Sprintf("kaggle %s %s 生图", short, name),
+				Pull: func() error {
+					if _, dErr := dashKagTry("datasets", "download", outDS, "-f", imgFile,
+						"-p", filepath.Dir(imgPath), "--force"); dErr != nil {
+						return dErr
+					}
+					if _, err := os.Stat(imgPath); err != nil {
+						if _, ez := os.Stat(imgPath + ".zip"); ez == nil {
+							return dashUnzipOne(imgPath+".zip", imgPath)
+						}
+						return fmt.Errorf("下载后无 %s", filepath.Base(imgPath))
+					}
+					return nil
+				},
+			})
+			continue
+		}
+		if j.Seed <= 0 {
 			continue
 		}
 		mp4 := mp4OfSeed(j.Seed)
@@ -988,7 +1123,6 @@ func dashKagglePoll(activeSlug string, quotaTick int) error {
 			continue
 		}
 		base := strings.TrimSuffix(mp4, ".mp4")
-		key := "kaggle:" + activeSlug + ":" + j.Name
 		if reg := dashPreviewLookup(key); reg != "" {
 			j.Preview = reg
 			j.Mp4 = strings.TrimSuffix(reg, ".jpg") + ".mp4"
