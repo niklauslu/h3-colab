@@ -503,8 +503,11 @@ def submit_upscale(spec):
         if opts[key]:
             cmd.append(flag)
     try:
-        log = open(os.path.join(workdir, "submit.log"), "w")
-        p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
+        # 坑(2026-12-02 L4 实测): 句柄别叫 log —— 会覆盖全局 log() 函数,
+        # 导致下方 log(f"...") 抛 TypeError: '_io.TextIOWrapper' object is not
+        # callable, /generate 连接断开(表现为客户端 EOF)。
+        logf = open(os.path.join(workdir, "submit.log"), "w")
+        p = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT,
                              start_new_session=True)
         job["_vsr_pid"] = p.pid
     except Exception as e:  # noqa: BLE001

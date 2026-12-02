@@ -30,7 +30,7 @@ var Stations = []Station{
 	{"h3image", "A100", 34, "image", "生图·H3全模态(6步CFG-free/编辑/16参考⭐待测)", "image DiT+VAE ~49GB(TE共享)", "待测"},
 	{"zimage", "T4", 14, "image", "生图便宜档·Z-Image-Turbo 6B(8步, 官方16GB可跑)", "~21GB", "待测"},
 	{"qwen21t", "L4", 14, "image", "生图编辑档·Qwen2.1-Turbo 20B int8(8步+编辑)", "~30GB", "待测"},
-	{"vsr", "L4", 14, "vsr", "视频超分·SeedVR2 3B 单步DiT(T4 2×实测/L4 生产待测)", "DiT+VAE ~4.5GB", "T4实测"},
+	{"vsr", "L4", 14, "vsr", "视频超分·SeedVR2 3B 单步DiT(L4/T4 2×均实测)", "DiT+VAE ~4.5GB", "双档实测"},
 }
 
 func findStation(profile string) (Station, bool) {

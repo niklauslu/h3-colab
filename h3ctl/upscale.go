@@ -48,7 +48,7 @@ func upscaleFiles(input string) ([]string, error) {
 	return out, nil
 }
 
-func ensureVSRStation(session, machine string, port, comfyPort int, force, dryRun bool) error {
+func ensureVSRStation(session, machine string, port, comfyPort int, force, dryRun, skipLoad bool) error {
 	st, ok := findStation("vsr")
 	if !ok {
 		return fmt.Errorf("站点矩阵缺少 vsr 档案")
@@ -77,9 +77,16 @@ func ensureVSRStation(session, machine string, port, comfyPort int, force, dryRu
 		}
 	}
 	// load 幂等: 权重有 per-profile done marker, 已有只做增量校验+模板切换。
-	startf("超分", "挂载 vsr 档案 …")
-	if err := loadProfile(session, "vsr"); err != nil {
-		return err
+	// 坑(2026-12-02 L4 实测): load 阶段 ~5min 全是 VM 侧 colab exec, 本地隧道
+	// 全程无 HTTP 流量 → Colab proxy 空闲断链; 档案已就绪(单独 h3ctl load 过)时
+	// 用 --skip-load 跳过, 隧道起来后立刻提交, 保活靠后续 /status 轮询。
+	if skipLoad {
+		infof("超分", "跳过档案加载(--skip-load): 复用已就绪的 vsr 档案")
+	} else {
+		startf("超分", "挂载 vsr 档案 …")
+		if err := loadProfile(session, "vsr"); err != nil {
+			return err
+		}
 	}
 	if readTunnel(session) == nil {
 		if _, err := startTunnel(session, port, comfyPort); err != nil {
@@ -195,6 +202,7 @@ func cmdUpscale(args []string) error {
 	pollSec := fs.Float64("poll", 10, "轮询间隔(s)")
 	timeout := fs.Float64("timeout", 10800, "单条等待上限(s)")
 	force := fs.Bool("force", false, "跳过本地机型预检")
+	skipLoad := fs.Bool("skip-load", false, "档案已加载过时跳过挂载(避免隧道空闲断链)")
 	dryRun := fs.Bool("dry-run", false, "只出计划不建资源/不提交")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -212,7 +220,7 @@ func cmdUpscale(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := ensureVSRStation(*session, *machine, *port, *comfyPort, *force, *dryRun); err != nil {
+	if err := ensureVSRStation(*session, *machine, *port, *comfyPort, *force, *dryRun, *skipLoad); err != nil {
 		return err
 	}
 	if *dryRun {

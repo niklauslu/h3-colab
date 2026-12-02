@@ -36,9 +36,11 @@ agent_created: true
 
 | 机型 | 显存 | 推荐命令增量 | 说明 |
 |---|---|---|---|
-| L4 | 24GB | 默认即可（3B FP8 + batch 17） | 生产首选，速度/成本平衡 |
+| L4 | 22GB | `--resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16`（3B FP8） | **生产首选，已实测**：25 帧 2× 全链路 137s（2m17s），CU≈1.15。**必须开 tiling+BlockSwap**，否则 VAE decode OOM（19.6/22GiB） |
 | A100 | 40GB | `--machine A100` | 更快但 CU 更贵；可后续加 7B 档 |
-| T4 | 15GB | `--machine T4 --tiled --blocks 16 --batch-size 5 --tile-size 512 --chunk-size 25 --model seedvr2_ema_3b-Q4_K_M.gguf --resolution 896` | 仅在 L4/A100 分配不到时用；实测 124 帧 2× 耗时 8637s（≈2h24min，0.014fps），仅兼容性验证 |
+| T4 | 15GB | `--machine T4 --tiled --blocks 16 --batch-size 5 --tile-size 512 --chunk-size 25 --model seedvr2_ema_3b-Q4_K_M.gguf --resolution 896` | 仅兼容验证：124 帧 2× 耗时 8637s（≈2h24min，0.014fps） |
+
+档案已用 `h3ctl load vsr <会话>` 加载过时，加 `--skip-load` 跳过 5 分钟加载阶段（避免隧道空闲断链）。隧道必须在 `h3ctl upscale` 同一命令内启动（`h3ctl tunnel --background <会话>`），否则本地 8188 无监听。
 
 目标分辨率：`--resolution` 是**短边像素**。768×448 的横屏样片，`1080` 得 1851×1080；`896` 才是 2×（1536×896）。竖屏 1080×1920 需先裁切/补边，不属于纯超分，先向用户确认。
 

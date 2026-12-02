@@ -29,7 +29,7 @@
 
 ---
 
-## 🎞️ 视频超分线（2026-12-01 调研立项；12-02 T4 2×全片实测 + Go 入口落地，L4/A100 生产档后续）
+## 🎞️ 视频超分线（2026-12-01 调研立项；12-02 T4 全片 + L4 短样本双档实测 + Go 入口落地）
 
 > 详细调研与技术方案见：[`research/video-super-resolution.md`](research/video-super-resolution.md)  
 > 目标：低清快速出片（Kaggle 480p / Colab 384×704）→ 选定终版镜头 → 超分 2×~3× 到 1080p/2K，省算力同时把 Kaggle/草稿档拉到正式交付画质。  
@@ -39,8 +39,8 @@
 |---|---|---|---|
 | 0 | `[x]` 基准样片与验收表 | `test.mov` 转 H.264 完成，124 帧全片跑通并校验产物（见 `data/vsr-benchmark.md`）；仍缺 480p 人脸对白与 480p 复杂运动两条代表片 | 无 |
 | 1 | `[ ]` 本机 M4 × FlashVSR MLX 冒烟 | 本机 M4 32GB 跑通 MLX 移植，实测速度；本轮优先云端故暂缓 | 0 |
-| 2 | `[~]` Colab SeedVR2 标杆评测 | T4 兼容档已完成（2×/124帧/2h24min，实测数据见 `data/vsr-benchmark.md`）；L4/A100 分配 503，待恢复后补 3B FP8 vs 7B 对比 | 0 |
-| 3 | `[~]` 选型收敛与 `h3ctl` 集成 | **已落地**：`vsr` 档案 + 机型 gate + `h3ctl upscale`（批量/回混音轨/看板）+ `h3-vsr` agent skill；待 L4/A100 实机验收后拍板单档/双档 | 1/2 |
+| 2 | `[~]` Colab SeedVR2 标杆评测 | **双档实测完成**：T4 全片 2h24min / L4 短样本 2m17s（均 2× + 音轨回混，见 `data/vsr-benchmark.md`）；待补 L4 全片外推、FP8 画质盲测、7B 对比、A100 档 | 0 |
+| 3 | `[x]` 选型收敛与 `h3ctl` 集成 | **已落地并端到端验证**：`vsr` 档案 + 机型 gate + `h3ctl upscale`（建站/加载/上传/提交/轮询/下载/音轨回混）+ `h3-vsr` skill；L4 生产档跑通 | 1/2 |
 | 4 | `[ ]` Kaggle T4 线评估（可选） | T4 × Colab 已验证可行（需 GGUF Q4+BlockSwap+tiling）；Kaggle 线尚未评估 | 3 |
 
 ---
@@ -53,8 +53,9 @@
 | # | 阶段 | 内容 | 状态 |
 |---|---|---|---|
 | 1 | `h3ctl kaggle image` + Web Dashboard | Go 命令、ComfyUI 无头 notebook 组装（`zimage`/`qwen21t` t2i+edit）、自动补做、Dashboard 能力筛选/PNG 直出预览/复制命令 | `[x]` |
-| 2 | Kaggle T4 实机冒烟 | `zimage` 与 `qwen21t`（t2i + edit）实机跑通：记录单张耗时、显存、中文文字/编辑质量，与 Colab（0.01–0.02 CU/张）做成本对比 | `[ ]` |
-| 3 | T4×2 双卡并行 + 短剧接入 | 双端口（8188/8189）分片并行提速；接入 EP02+ 设定板/分镜首帧批量出图 | `[ ]` |
+| 2 | `zimage` Kaggle T4 实机冒烟 | **实测通过**（`h3img-zimage-smoke2-1202-1829`）：冷启动 164s（权重 20.69GB/88s），首张 96.3s，**热态 32.0s/张**（~112 张/h，0.09h 配额，0 CU），逐条外推正常 | `[x]` |
+| 3 | `qwen21t` Kaggle T4 实机冒烟 | 实测 `qwen21t` t2i + edit（多参考/中文文字/RGBA）在 T4 15GB 下的显存流送耗时与画质 | `[ ]` |
+| 4 | T4×2 双卡并行 + 短剧接入 | 双端口（8188/8189）分片并行提速（目标 ~220 张/h）；接入 EP02+ 设定板/分镜首帧批量出图 | `[ ]` |
 
 ---
 

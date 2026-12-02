@@ -31,7 +31,10 @@ def progress(workdir, stage, pct):
                {"stage": stage, "pct": round(float(pct), 1), "ts": time.time()})
 
 
-def run_logged(cmd, log, cwd=None):
+def run_logged(cmd, log, cwd=None, workdir=None):
+    # 坑(2026-12-02 L4 实测): workdir 必须由 main() 显式传入 —— 曾在这里引用裸
+    # workdir(只在 main 局部定义), CLI 一输出 "Phase 1: VAE encoding" 就抛
+    # NameError 杀死引擎, result.json 落 {"error": "name 'workdir' is not defined"}。
     log.write(f"$ {' '.join(cmd)}\n")
     log.flush()
     p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE,
@@ -40,11 +43,11 @@ def run_logged(cmd, log, cwd=None):
         log.write(line)
         log.flush()
         low = line.lower()
-        if "phase 1: vae encoding" in low:
+        if workdir and "phase 1: vae encoding" in low:
             progress(workdir, "vae_encode", 10)
-        elif "phase 2: dit upscaling" in low:
+        elif workdir and "phase 2: dit upscaling" in low:
             progress(workdir, "dit", 40)
-        elif "decoding batch" in low:
+        elif workdir and "decoding batch" in low:
             progress(workdir, "vae_decode", 70)
     return p.wait()
 
@@ -114,7 +117,7 @@ def main():
                 "--vae_decode_tile_size", str(a.tile_size),
                 "--vae_decode_tile_overlap", str(a.tile_overlap),
             ]
-        rc = run_logged(cmd, log, cwd=CLI_DIR)
+        rc = run_logged(cmd, log, cwd=CLI_DIR, workdir=a.workdir)
         if rc != 0:
             raise RuntimeError(f"SeedVR2 CLI 退出码 {rc}, 见 engine.log")
         progress(a.workdir, "mux_audio", 96)

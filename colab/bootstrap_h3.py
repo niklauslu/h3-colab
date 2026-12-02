@@ -772,8 +772,25 @@ def sh_quiet(cmd):
     return subprocess.run(["bash", "-c", cmd], capture_output=True, text=True).stdout.strip()
 
 
-if __name__ in ("setup", "status", "install", "weights", "start", "__main__"):
-    fn = {"setup": phase_setup, "status": phase_status}.get(__name__)
+def phase_ensure_daemon():
+    """幂等守护: daemon.sh 在跑就跳过, 否则补拉一次。
+
+    用途: h3ctl load/upscale 在「手工创建、未走 h3ctl up」的会话上也能自愈 ——
+    这类会话没有 stage_start 留下的 daemon, restartPy 杀掉 ComfyUI/外壳后无人拉起,
+    pollReady 会死等(2026-12-02 VSR × L4 实测踩坑)。
+    """
+    running = sh_quiet("pgrep -f 'bash /content/h3/daemon.sh' | head -1")
+    if running and os.path.exists(f"{ROOT}/daemon.sh"):
+        log("[ensure_daemon] already running (pid %s), skip" % running)
+        return
+    log("[ensure_daemon] daemon 缺失, 补拉 stage_start …")
+    stage_start()
+    log("[ensure_daemon] launched")
+
+
+if __name__ in ("setup", "status", "install", "weights", "start", "ensure_daemon", "__main__"):
+    fn = {"setup": phase_setup, "status": phase_status,
+          "ensure_daemon": phase_ensure_daemon}.get(__name__)
     if not fn:  # 兼容旧阶段名: 顺序单跑(不推荐, 仅供手动修复)
         legacy = {"install": stage_install, "weights": stage_weights, "start": stage_start}
         legacy.get(__name__, lambda: print(f"unknown phase {__name__!r}"))()

@@ -12,7 +12,8 @@
 - **架构收口**：以 Go `h3ctl kaggle image` 为唯一控制入口，远端采用 **ComfyUI 无头批处理**（`127.0.0.1:8188`，装在 `/kaggle/tmp/`），一套薄 runner 同时覆盖 `zimage`（6B t2i）与 `qwen21t`（20B INT8，t2i + edit 多参考），直接复用仓库 `workflows/*_api.json` 与 Colab 同源权重（`Comfy-Org/*`），不再维护独立手工 Python 模板。
 - **新增 · `h3ctl/kaggle_image.go`**：支持 `--profile zimage|qwen21t`、`--mode t2i|edit`、`--ref`（复用 inline/dataset 自动切换）、`--jobs` 批量、自动 timeout、逐条 Dataset 外推、缺失条自动补做与 `--dry-run`。
 - **Web Dashboard 打通**：`dashboard.go` + `dashboard.html` 支持 Kaggle 生图 `capability="image"` / `profile` / 尺寸字段、PNG 静帧预览直出（`Still: true`，点开看原图）、能力筛选条与一键复制命令。
-- **文档同步**：更新 `docs/research/kaggle-image.md`、`docs/TODO.md`、`docs/CAPABILITIES.md`、`kaggle/README.md` 与示例清单 `kaggle/jobs.image.example.json`。
+- **实机冒烟通过（2026-12-02 · `zimage` × Kaggle T4×2）**：`lucong512/h3img-zimage-smoke2-1202-1829` 全程 6m06s（0.09h GPU 配额，0 CU）；冷启动 164s（ComfyUI 2s + 依赖 26s + 20.69 GB 权重 88s + 启动 48s），首张 1024×1024 耗时 96.32s，**热态 768×1344 耗时 32.04s/张**（~112 张/h）；逐条 Dataset 外推 2–3s 正常。顺手修复 `requirements.txt` 过滤误删 `torchsde` 的坑并补齐 `comfyui.log` 异常输出。
+- **文档同步**：更新 `docs/research/kaggle-image.md`、`docs/data/test-log.md`、`docs/TODO.md`、`docs/CAPABILITIES.md`、`kaggle/README.md` 与示例清单 `kaggle/jobs.image.example.json`。
 
 ## [未发布] — 看板能力化（平台 × 能力一以贯之）
 
@@ -31,7 +32,11 @@
 - **新增** `h3api.py` `mode=upscale`：豁免 prompt/seconds 生成校验，独立引擎后台执行、`vsr_work/<job>` 落盘 progress/result，产物注册进 ComfyUI/output 复用 `/result` + `/files` 下载链路；看板对 upscale 任务跳过生成帧格点折算。
 - **新增** 项目级 agent skill `.workbuddy/skills/h3-vsr/SKILL.md`：触发词、机型/参数速查、失败排查；明确 `scripts/vsr_seedvr2_colab.py` 仅为验证脚本，不在新流程调用。
 - **文档**：agent-manual / cookbook / 中英 README / docs README / TODO 同步；`scripts/vsr_seedvr2_colab.py` 保留作冒烟验证，不再作为用户入口。
-- **实测（2026-12-02，T4 兼容档）**：`test.mov` 124 帧全片 2× 超分跑通。L4/A100 分配 503 后降级 T4 + GGUF Q4_K_M + BlockSwap16 + 512 tile；短边 1080 首轮 OOM，降 896 后完成（1536×896 / 24fps / 124帧 / 5.17s，AAC 音轨回混）。总耗时 8637s（2h24min，约 0.014fps），CU 消耗约 3.37。数据见 `docs/data/vsr-benchmark.md`；结论：T4 仅作兼容验证，生产仍走 L4/A100 FP8。
+- **实测（2026-12-02，双档完成）**：
+  - T4 兼容档：124 帧全片 2× 跑通（GGUF Q4 + BlockSwap16 + 512 tile），1536×896/24fps/124帧 + AAC 回混，8637s（2h24min），CU≈3.37。
+  - L4 生产档：25 帧短样本 FP8 跑通（batch9 + 512 tile + BlockSwap16），1536×896/24fps/21帧 + AAC 回混，137s（2m17s），CU≈1.15。不开 tiling 时 VAE decode OOM（19.6/22GiB）。
+  - 数据见 `docs/data/vsr-benchmark.md`；结论：L4 可作生产档，T4 仅兼容验证。
+- **修复（L4 验证全程踩到）**：① `h3ctl loadProfile` 手工会话缺 install/daemon → 补幂等 install 阶段 + `phase_ensure_daemon`（`layers.go`/`bootstrap_h3.py`）；② `h3api.py` 的 `log=open(...)` 覆盖全局 `log()` → `/generate` EOF，改名 `logf`；③ `vsr_engine.py` 的 `run_logged()` 引用裸 `workdir` → NameError 假死，改为传参。新增 `h3ctl upscale --skip-load`（档案已就绪时跳过加载，避免隧道空闲断链）。
 
 ## [0.2.1] - 2026-12-02
 

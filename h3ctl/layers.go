@@ -151,6 +151,14 @@ func loadProfile(session, profile string) error {
 	if err := uploadBootstrap(session, projRoot(), profile); err != nil {
 		return err
 	}
+	// install 阶段幂等(已装秒过): 补 ComfyUI + 档案专属依赖。
+	// 坑(2026-12-02 VSR 实测): 手工建的会话(非 h3ctl up)只跑 weights 会漏装
+	// SeedVR2 inference CLI → restartPy 杀掉进程后无 ComfyUI 可拉起, pollReady 死等。
+	// 所有档案都安全: stage_install 内部对 ComfyUI/CLI/pip 都有存在性检查。
+	startf("加载", "依赖安装(幂等, 已装秒过)…")
+	if out, err := colabExecTimeout(session, "import runpy; _ = runpy.run_path('/content/h3/bootstrap_h3.py', run_name='install')", 15*time.Minute); err != nil {
+		return fmt.Errorf("install 阶段失败: %s | %s", err, lastLine(out))
+	}
 	// weights 阶段单独跑(legacy 阶段名): 增量下载 + symlink, 不碰 daemon
 	startf("加载", "增量下载缺失文件(HF snapshot 只拉缺的)…")
 	waitf("加载", "weights 阶段执行中(增量下载, 进度经 VM 日志回流)…")
@@ -169,6 +177,11 @@ func loadProfile(session, profile string) error {
 
 	// ComfyUI 重扫(新 symlink) + 外壳换模板表(config 启动时一次性读取)
 	startf("加载", "重启 ComfyUI(重扫模型) + 外壳(换档案模板表)…")
+	// 坑(2026-12-02 VSR×L4): 手工建的会话没有 stage_start 留下的 daemon,
+	// 杀进程后无人拉起 → pollReady 死等。先幂等补 daemon(已在跑则跳过)。
+	if out, err := colabExecTimeout(session, "import runpy; _ = runpy.run_path('/content/h3/bootstrap_h3.py', run_name='ensure_daemon')", 3*time.Minute); err != nil {
+		warnf("加载", "守护进程自愈失败(继续尝试重启): %s | %s", err, lastLine(out))
+	}
 	// 坑(2026-11-22 L4 桥接不稳实测): 杀进程 exec 可能静默丢失(config 已换但旧外壳
 	// 仍持旧模板表) — 必须重试; 就绪判据交给 pollReady(新 h3api.log 时间戳即重启成功)
 	restartPy := `
