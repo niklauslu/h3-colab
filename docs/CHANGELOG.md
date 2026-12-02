@@ -25,6 +25,9 @@
 - **修复**：历史入口链接缺 `id="hist-link"`，`renderKaggle` 写文本时 `getElementById` 返回 null
   抛错被轮询 catch 吞掉 → 整页渲染挂、右上角常显「同步失败」。另：启动日志打印数据目录
   `~/.h3ctl`（state/runs/cache/preview 固定于此，与启动目录无关）。
+- **修复**：`dashKaggleLoop` 启动即查首轮——主循环原先是先睡 60s 才轮询，看板启动后已 COMPLETE
+  的 run 要干等一分钟仍显示「等待… 0/9」（12/02 EP08 实测）。首轮 reconcile 同步拉 status +
+  batch_results + 产物清单 + 配额，终态 run 的 done/failed、条均耗时、预览帧立即落位。
 
 ## [0.2.0] - 2026-12-01
 
