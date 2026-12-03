@@ -1,8 +1,8 @@
 # MiniMax H3 Colab/Kaggle 生产管线
 
-![version](https://img.shields.io/badge/version-0.3.0-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![deps](https://img.shields.io/badge/deps-stdlib--only%20%2B%20ComfyUI-orange)
+![version](https://img.shields.io/badge/version-0.4.0-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![deps](https://img.shields.io/badge/deps-stdlib--only%20%2B%20ComfyUI-orange)
 
-**v0.3.0**（2026-12-03）· 变更记录见 [docs/CHANGELOG.md](docs/CHANGELOG.md) · English: [README.md](README.md)
+**v0.4.0**（2026-12-03）· 变更记录见 [docs/CHANGELOG.md](docs/CHANGELOG.md) · English: [README.md](README.md)
 
 一个 Go 二进制驱动全部：站点拉起、权重按需加载、生成、批量任务、实时看板——把开源的
 **MiniMax H3** 视频/图像生成模型在 Google Colab（A100）与 Kaggle（T4×2，每周免费配额）上跑成生产线。
@@ -27,8 +27,8 @@
 糖  h3ctl up <档案> [会话]                   = vm + load 一键流
 ```
 
-- **控制层（本机）**：`h3ctl` — Go 单二进制，纯 stdlib；编排 colab-cli / ssh / HTTP，agent 也可直连隧道+HTTP 契约
-- **运行层（Colab A100 / Kaggle T4×2）**：ComfyUI + 共享底座（TE+双VAE）+ 双底模 + LoRA 抽屉 + 守护循环
+- **控制层（本机）**：`h3ctl` — Go 单二进制（`h3ctl/cmd/h3ctl` + `h3ctl/internal/...`），纯 stdlib；编排 colab-cli / ssh / HTTP，agent 也可直连隧道+HTTP 契约
+- **运行层（Colab A100 / Kaggle T4×2）**：`runtime/{colab,kaggle,workflows}` — ComfyUI + 共享底座（TE+双VAE）+ 双底模 + LoRA 抽屉 + 守护循环
 - **权重**：HF CDN 直连（52~156MB/s）按档案增量；ComfyUI 原生界面透传在 `127.0.0.1:8189`
 
 ## 站点矩阵（机型×档案）
@@ -53,7 +53,7 @@
 # 0) 一次性准备
 uv tool install google-colab-cli && export PATH="$HOME/.local/bin:$PATH"
 colab status -s h3            # 首次触发 OAuth（授权页权限全勾）；余额随时 `colab usage`
-brew install go && cd h3ctl && go build -o /usr/local/bin/h3ctl .
+brew install go && make install   # 或: cd h3ctl && go build -o /usr/local/bin/h3ctl ./cmd/h3ctl
 
 # 1) 开站（一键流: 裸 VM + 按需加载; 全冷 ~13min, 热切换配方 ~1-2min）
 h3ctl up h3turbo h3
@@ -67,8 +67,8 @@ h3ctl gen --mode ref2v --ref person.jpg=image --ref scene.jpg=image --prompt "su
 h3ctl status h3 && h3ctl dashboard && h3ctl down h3
 ```
 
-👉 完整命令目录（竖屏长镜头 / 生图便宜档 / 多参考合成 / 配方变体 / 脚本流兜底）：
-**[docs/guides/cookbook.md](docs/guides/cookbook.md)** · Kaggle 批量线：**[kaggle/README.md](kaggle/README.md)**
+👉 完整命令目录（竖屏长镜头 / 生图便宜档 / 多参考合成 / 配方变体 / 产物配置与清理）：
+**[docs/guides/cookbook.md](docs/guides/cookbook.md)** · Kaggle 批量线：**[runtime/kaggle/README.md](runtime/kaggle/README.md)**
 
 ## 文档索引
 
@@ -88,7 +88,9 @@ h3ctl status h3 && h3ctl dashboard && h3ctl down h3
 | [`skills/h3-colab/SKILL.md`](skills/h3-colab/SKILL.md) | **唯一 agent skill，配合 `h3ctl` 使用**：Colab/Kaggle × 生图/生视频/超分 路由、铁律、命令速查、超分参数与排查 |
 | [`docs/TODO.md`](docs/TODO.md) | 待办路线图 |
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | 版本变更 |
-| [`kaggle/README.md`](kaggle/README.md) | Kaggle T4×2 批量线：notebook 引擎、jobs.json 字段、坑清单 |
+| [`runtime/kaggle/README.md`](runtime/kaggle/README.md) | Kaggle T4×2 批量线：notebook 引擎、jobs.json 字段、坑清单 |
+| [`runtime/workflows/README.md`](runtime/workflows/README.md) | Colab 与 Kaggle 共享的 13 个现役 ComfyUI API 工作流模板 |
+| [`archive/README.md`](archive/README.md) | 历史兜底脚本与退役代码归档（不再参与现行流程） |
 
 ## 成本（实测）
 

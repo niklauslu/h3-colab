@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Probe local video inputs and suggest safe h3ctl upscale flags.
 
-Usage: python3 scripts/probe_input.py <file|directory>
+Usage: python3 skills/h3-colab/scripts/probe_input.py <file|directory>
 """
 
 import json
@@ -47,7 +47,7 @@ def main():
         short = min(info["width"] or 0, info["height"] or 0)
         print(json.dumps(info, ensure_ascii=False))
         if short and short < 540:
-            print("  hint: 低清草稿, L4 用 --resolution 1080; T4 建议 --resolution 896 --tiled")
+            print("  hint: 低清草稿, L4 主力推荐 --resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16; T4 兜底另加 --machine T4 --batch-size 5 --chunk-size 25 --model seedvr2_ema_3b-Q4_K_M.gguf")
         if not info["audio"]:
             print("  hint: 源片无音轨, 可加 --no-audio")
         if (info["codec"] or "").lower() in ("prores", "prores_ks", "prores_4444"):

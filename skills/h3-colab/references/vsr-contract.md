@@ -4,11 +4,12 @@
 
 ```
 h3ctl upscale --input <文件|目录> [--session vsr] [--machine L4|A100|T4]
+  [--port 8188] [--comfy-port 8189]
   [--resolution 1080] [--batch-size 17] [--model <registry key>]
-  [--color wavelet|lab|...] [--blocks N] [--tile-size N] [--tile-overlap N]
-  [--chunk-size N] [--temporal-overlap N] [--tiled] [--uniform-batch]
+  [--color wavelet|lab|...] [--blocks N] [--tile-size N] [--tile-overlap 64]
+  [--chunk-size N] [--temporal-overlap 3] [--tiled] [--uniform-batch]
   [--no-audio] [--out <dir>] [--poll 10] [--timeout 10800]
-  [--force] [--dry-run]
+  [--skip-load] [--force] [--dry-run]
 ```
 
 目录输入只处理扩展名 `.mp4 .mov .m4v .mkv .webm`，逐条串行。
@@ -20,13 +21,13 @@ h3ctl upscale --input <文件|目录> [--session vsr] [--machine L4|A100|T4]
 3. `POST /generate`：
    ```json
    {"mode":"upscale","name":"test","references":[{"path":"test.mp4","type":"video"}],
-    "vsr":{"resolution":"1080","batch_size":17,"dit_model":"...","tiled":false,...}}
+    "vsr":{"resolution":1080,"batch_size":17,"dit_model":"...","tiled":false,"tile_overlap":64,...}}
    ```
 4. `GET /status?job_id=…` → `state` + `progress.stage/pct_est`
 5. `GET /result?job_id=…` → `files[]`（name/subfolder/type）
 6. `GET /files?…` → mp4 字节流
 
-`upscale` 任务不经过 ComfyUI `/prompt`；外壳用 `colab/vsr_engine.py` 后台子进程执行，轮询 `vsr_work/<job_id>/progress.json` 与 `result.json`。
+`upscale` 任务不经过 ComfyUI `/prompt`；外壳用 `runtime/colab/vsr_engine.py` 后台子进程执行，轮询 `vsr_work/<job_id>/progress.json` 与 `result.json`。
 
 ## VM 侧文件布局
 
@@ -45,13 +46,12 @@ h3ctl upscale --input <文件|目录> [--session vsr] [--machine L4|A100|T4]
 
 失败时 `ok=false` 且带 `error`，外壳把 job 标 failed。
 
-## 实测记录（2026-12-02，样片 test.mov）
+## 实测记录（2026-12-02 ~ 12-03 定案，样片 `inputs/test_h264.mp4`）
 
-- 源片：ProRes 4444 + alpha、768×448、24fps、124 帧、PCM 32kHz 立体声、53MB；本地先转 H.264/AAC（822KB）再上传。
-- Colab L4/A100 连续返回 `POST /tun/m/assign … 503 Service Unavailable`；T4 可分配。CPU 会话可分配，证明是 GPU 容量问题。
-- T4 短边 1080 + batch 9 + GGUF Q4 + 512 tile：VAE encode 阶段 OOM（需求 8.44GiB / 限额 14.56GiB）。
-- 降为短边 896 + batch 5 + 25 帧分块 + 512 tile + 16 blockswap：跑通，GPU 10–13GiB、利用率 ~100%；每 chunk 约 26 分钟（VAE decode 最慢）。
-- 结论：T4 只适合兼容性冒烟；生产必须 L4/A100。
+- 源片：ProRes 4444 + alpha、768×448、24fps、124 帧、PCM 32kHz 立体声、53MB；本地先转 H.264/AAC（`inputs/test_h264.mp4`，822KB）再上传。
+- **L4 主力方案（2026-12-03 定案）**：3B FP8 + `--resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16`；124 帧全片 2× 全链路 **589s（9m53s）**、**CU≈0.52**、峰值显存 ~19.6/22 GiB；产物 1536×896 / 24fps / 124 帧无损 + AAC 回混（样片已入库 `samples/vsr/test_h264_l4_full_2x.mp4`）。**L4 必须开 `--tiled --blocks 16`**，否则 VAE decode OOM。
+- **T4 兼容兜底**：GGUF Q4 + `--resolution 896 --batch-size 5 --chunk-size 25 --tiled --tile-size 512 --blocks 16` 跑通全片，但耗时 **8637s（2h24min，CU≈3.37）**，仅作 L4 分配不到时的兜底。
+- 完整对比方法论与数据见 `docs/data/vsr-benchmark.md`。
 
 ## 设计取舍
 

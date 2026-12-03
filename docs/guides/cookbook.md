@@ -1,8 +1,8 @@
 # 命令食谱 · Cookbook
 
-> `h3ctl gen` 全场景命令参考（人类视角的完整目录）。当前契约的唯一事实源是外壳 `colab/h3api.py` TEMPLATES；
-> agent 日常一句话指令模板见 [`agent-manual.md`](agent-manual.md)；Kaggle 线详见 [`../../kaggle/README.md`](../../kaggle/README.md)。
-> 最后更新：2026-12-03 · 对应 h3ctl v0.3.0
+> `h3ctl gen` 全场景命令参考（人类视角的完整目录）。当前契约的唯一事实源是外壳 `runtime/colab/h3api.py` TEMPLATES；
+> agent 日常一句话指令模板见 [`agent-manual.md`](agent-manual.md)；Kaggle 线详见 [`../../runtime/kaggle/README.md`](../../runtime/kaggle/README.md)。
+> 最后更新：2026-12-03 · 对应 h3ctl v0.4.0
 
 ## 视频超分（VSR · h3ctl upscale）
 
@@ -85,19 +85,15 @@ h3ctl gen --mode t2v --recipe pika …      # h3turbo 内: 官方 turbo ↔ pika
 ## 观察 / 收工
 
 ```bash
-h3ctl status h3 && h3ctl logs h3 --follow && h3ctl down h3   # 销毁只听显式指令
+h3ctl status h3 && h3ctl logs --follow h3 && h3ctl down h3   # 销毁只听显式指令
 h3ctl dashboard                                              # 本地实时看板(只读): http://127.0.0.1:18080
 ```
 
-看板细则：Kaggle+Colab 双线一页看全、`/history` 历史分页、逐条抽帧预览；数据固定 `~/.h3ctl/`（与启动目录无关，`go run . dashboard` 须在 `h3ctl/` 子目录执行）。
+看板细则：Kaggle+Colab 双线一页看全、`/history` 历史分页、逐条抽帧预览；数据固定 `~/.h3ctl/`（与启动目录无关；源码运行用 `cd h3ctl && go run ./cmd/h3ctl dashboard`）。
 
-## 脚本流兜底（不用 Go 时）
+## 历史脚本归档
 
-```bash
-MACHINE=A100 WEIGHTS=h3turbo bash scripts/h3_up.sh h3
-bash scripts/h3_tunnel.sh h3
-python3 scripts/h3_generate.py --mode t2v --prompt …
-```
+v0.1 时代的 Shell/Python 兜底脚本已整体收归 `archive/scripts/`，不再维护，现行流程统一使用 `h3ctl`。
 
 ## 产出归档与清理
 

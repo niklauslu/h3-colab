@@ -48,7 +48,7 @@
 ## 🎨 生图线（Kaggle T4×2 + Colab 双平台对齐）
 
 > 目标：短剧设定板/分镜首帧/角色多视角/局部编辑/高清出图，Kaggle T4×2 主力批量跑（0 CU，45h GPU/周），Colab T4/L4/A100 交互精修与高速单条，**双平台统一 LoRA 与生图超分能力**。
-> 架构定案（见 [`research/kaggle-image.md`](research/kaggle-image.md)）：Kaggle 走 **Go `h3ctl kaggle image` + 远端无头 ComfyUI**（`127.0.0.1:8188/8189`，`/kaggle/tmp/`），Colab 走 **`h3ctl gen --mode t2i|edit` + `colab/h3api.py` + ComfyUI**，双端共享仓库 `workflows/*_api.json` 与 `Comfy-Org/*` 权重。
+> 架构定案（见 [`research/kaggle-image.md`](research/kaggle-image.md)）：Kaggle 走 **Go `h3ctl kaggle image` + 远端无头 ComfyUI**（`127.0.0.1:8188/8189`，`/kaggle/tmp/`），Colab 走 **`h3ctl gen --mode t2i|edit` + `runtime/colab/h3api.py` + ComfyUI**，双端共享仓库 `runtime/workflows/*_api.json` 与 `Comfy-Org/*` 权重。
 
 | # | 阶段 | 内容 | 状态 |
 |---|---|---|---|
@@ -56,7 +56,7 @@
 | 2 | Kaggle `zimage` T4 实机冒烟 | **实测通过**（`h3img-zimage-smoke2-1202-1829`）：冷启动 164s（权重 20.69GB/88s），首张 96.3s，**热态 32.0s/张**（~112 张/h，0.09h 配额，0 CU），逐条外推正常；样图归档 `samples/kaggle-zimage/` | `[x]` |
 | 3 | Kaggle `zimage` T4×2 双卡双端口并行 | **已落地并实测通过**（`h3img-zimage-dual6-1202-2154`，6/6，8m12s，0.14h，peak RAM 27.1GB）：双卡并发有效 ~25s/张（~144 张/h，1.28×）；`--workers auto` 已定 `N ≥ 8` 自动双卡 | `[x]` |
 | 4 | Kaggle `image + LoRA` 支持 | **已落地并实测通过**（`h3img-zimage-lora-smoke-1203-0906`，3/3，0.10h，peak RAM 22.6GB）：`LoraLoaderModelOnly` 动态串联（通吃 `zimage`/`qwen21t`），支持 `hf:`/`ds:`/`https://`/本地自动打包 Dataset，热态加 LoRA **36.1–40.0s/张** | `[x]` |
-| 5 | **Colab 生图对齐 LoRA** | 对齐 Kaggle 口径：`h3ctl gen --mode t2i\|edit` 支持可重复 `--lora`（`hf:` / `https://` / 本地 `.safetensors` 经 HTTP 哈希去重上传到 VM `models/loras/`），`colab/h3api.py` 动态串联 `LoraLoaderModelOnly`（通吃 `zimage`/`qwen21t`） | `[ ]` |
+| 5 | **Colab 生图对齐 LoRA** | 对齐 Kaggle 口径：`h3ctl gen --mode t2i\|edit` 支持可重复 `--lora`（`hf:` / `https://` / 本地 `.safetensors` 经 HTTP 哈希去重上传到 VM `models/loras/`），`runtime/colab/h3api.py` 动态串联 `LoraLoaderModelOnly`（通吃 `zimage`/`qwen21t`） | `[ ]` |
 | 6 | **生图超分（Image Upscale，双平台）** | 支持 2×/4× 高清出图（设定板/海报/2K–4K 首帧）：<br>① **快速主力档**：ComfyUI 原生 `UpscaleModelLoader` + `ImageUpscaleWithModel`（`4x-UltraSharp` / `RealESRGAN_x4plus`，~65MB，T4 秒级 2–5s），支持生图内联开关 `--upscale 2x\|4x` 与已有图片独立超分；<br>② **精修档（可选）**：SeedVR2 单帧或低 denoise 分块精修（按需补细节） | `[ ]` |
 | 7 | Kaggle `qwen21t` T4 实机冒烟 | 实测 `qwen21t` t2i + edit（多参考/中文文字/RGBA）在 T4 15GB 下的显存流送耗时与画质 | `[ ]` |
 | 8 | 短剧生产接入 | 接入 EP02+ 设定板/分镜首帧批量出图（角色 LoRA + 超分交付） | `[ ]` |

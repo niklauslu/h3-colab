@@ -7,6 +7,19 @@
 
 # Changelog
 
+## [0.4.0] - 2026-12-03
+
+### 工程化目录重组与资产审查修复
+
+- **`h3ctl/` Go 工程化拆分**：将扁平 `package main`（19 个 `.go` + `dashboard.html`）重构为标准 Go 工程布局：`h3ctl/cmd/h3ctl/main.go` + `h3ctl/internal/{logx,cliutil,jsonx,config,clean,stations,boardstate,colab,kaggle,dashboard}`；彻底解开 `updown ↔ layers`、`dashboard ↔ kaggle`、`clean → dashboard` 循环/隐性耦合，收敛 `kaggle` 图像缩放全局可变状态为参数结构体，保留纯 stdlib 零第三方依赖。根目录新增 `Makefile`（`make build/test/vet/install`）。
+- **根目录收敛至 `runtime/` 与 `archive/`**：
+  - `colab/`、`kaggle/`、`workflows/` 中的现役远端运行时负载统一收归 `runtime/{colab,kaggle,workflows}`；`h3ctl` 的 `ProjRoot()` 与运行时加载链路同步切换（保留旧路径兼容回退），并移除早已归档的 `server_h3.py` 死上传条目，HF token 支持优先从 `~/.h3ctl/hf_token.txt` 读取。
+  - 原 `scripts/`、`colab/archived/`、`workflows/archived/` 统一收归 `archive/{colab,scripts,workflows}`（附 `archive/README.md`），删除 9 个 `" 2"` 重复脏文件及含硬编码个人路径的 `gen_clips_batch*.sh`。
+  - 原 `原型/h3-dashboard.html` 移入 `docs/prototypes/h3-dashboard.html`，删除根目录空 `out/` 目录，`.gitignore` 新增 `runtime/colab/hf_token.txt` 与 `kaggle_tmp/`。
+- **`skills/`、`workflows/` 与 CLI 审查修复**：
+  - `h3ctl upscale` 补齐 `--tile-overlap` 旗标并透传至 `vsr_engine.py`；
+  - 修正 `skills/h3-colab/SKILL.md`、`references/vsr-contract.md`、`scripts/probe_input.py`、`skills/README.md`、`runtime/workflows/README.md`、`docs/guides/agent-manual.md` 中的 6 处过时或错误指令（删除不存在的 `h3ctl up --wait`、修正 `h3ctl logs -n 30 <会话>` 旗标顺序、修正 `probe_input.py` 路径与 L4 推荐参数、更正软链与模板现役状态说明）。
+
 ## [0.3.0] - 2026-12-03
 
 ### 统一产物目录配置（`h3ctl config`）与缓存清理（`h3ctl clean`）

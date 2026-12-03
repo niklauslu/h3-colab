@@ -1,8 +1,8 @@
 # MiniMax H3 Colab/Kaggle Production Pipeline
 
-![version](https://img.shields.io/badge/version-0.3.0-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![deps](https://img.shields.io/badge/deps-stdlib--only%20%2B%20ComfyUI-orange)
+![version](https://img.shields.io/badge/version-0.4.0-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![deps](https://img.shields.io/badge/deps-stdlib--only%20%2B%20ComfyUI-orange)
 
-**v0.3.0** (2026-12-03) · Changelog: [docs/CHANGELOG.md](docs/CHANGELOG.md) · 中文文档: [README.zh-CN.md](README.zh-CN.md)
+**v0.4.0** (2026-12-03) · Changelog: [docs/CHANGELOG.md](docs/CHANGELOG.md) · 中文文档: [README.zh-CN.md](README.zh-CN.md)
 
 Run the open-source **MiniMax H3** video/image generation models on Google Colab (A100) and
 Kaggle (T4×2, free weekly quota) as a production line — one Go binary drives everything:
@@ -28,8 +28,8 @@ L3 Generation       h3ctl gen …                 unified contract: t2v / fl2v /
 Sugar  h3ctl up <profile> [session]             = vm + load one-shot
 ```
 
-- **Control (local)**: `h3ctl` — single Go binary, stdlib only; orchestrates colab-cli / ssh / HTTP. Agents can also hit the tunnel + HTTP contract directly
-- **Runtime (Colab A100 / Kaggle T4×2)**: ComfyUI + shared base (TE + dual VAE) + dual base models + LoRA drawers + daemon loop
+- **Control (local)**: `h3ctl` — single Go binary (`h3ctl/cmd/h3ctl` + `h3ctl/internal/...`), stdlib only; orchestrates colab-cli / ssh / HTTP. Agents can also hit the tunnel + HTTP contract directly
+- **Runtime (Colab A100 / Kaggle T4×2)**: `runtime/{colab,kaggle,workflows}` — ComfyUI + shared base (TE + dual VAE) + dual base models + LoRA drawers + daemon loop
 - **Weights**: direct HF CDN (52–156 MB/s), incremental per profile; the native ComfyUI UI is forwarded at `127.0.0.1:8189`
 
 ## Station matrix (machine × profile)
@@ -54,7 +54,7 @@ Sugar  h3ctl up <profile> [session]             = vm + load one-shot
 # 0) One-time setup
 uv tool install google-colab-cli && export PATH="$HOME/.local/bin:$PATH"
 colab status -s h3            # first run triggers OAuth; balance via `colab usage`
-brew install go && cd h3ctl && go build -o /usr/local/bin/h3ctl .
+brew install go && make install   # or: cd h3ctl && go build -o /usr/local/bin/h3ctl ./cmd/h3ctl
 
 # 1) Station up (bare VM + on-demand load; ~13 min cold, ~1–2 min hot profile switch)
 h3ctl up h3turbo h3
@@ -69,8 +69,8 @@ h3ctl status h3 && h3ctl dashboard && h3ctl down h3
 ```
 
 👉 Full command catalog (portrait long clips, budget image generation, multi-ref compositing,
-recipes, script fallback): **[docs/guides/cookbook.md](docs/guides/cookbook.md)** ·
-Kaggle batch line: **[kaggle/README.md](kaggle/README.md)**
+recipes, config/clean): **[docs/guides/cookbook.md](docs/guides/cookbook.md)** ·
+Kaggle batch line: **[runtime/kaggle/README.md](runtime/kaggle/README.md)**
 
 ## Documentation
 
@@ -91,7 +91,9 @@ Kaggle batch line: **[kaggle/README.md](kaggle/README.md)**
 | [`skills/h3-colab/SKILL.md`](skills/h3-colab/SKILL.md) | **The single agent skill, paired with `h3ctl`**: Colab/Kaggle × image/video/VSR routing, iron rules, command map, VSR parameters & troubleshooting |
 | [`docs/TODO.md`](docs/TODO.md) | roadmap |
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | release notes |
-| [`kaggle/README.md`](kaggle/README.md) | Kaggle T4×2 batch line: notebook engine, jobs.json schema, pitfalls |
+| [`runtime/kaggle/README.md`](runtime/kaggle/README.md) | Kaggle T4×2 batch line: notebook engine, jobs.json schema, pitfalls |
+| [`runtime/workflows/README.md`](runtime/workflows/README.md) | Active ComfyUI API workflow templates shared by Colab & Kaggle |
+| [`archive/README.md`](archive/README.md) | Retired legacy shell/Python fallback scripts & superseded templates |
 
 ## Costs (measured)
 

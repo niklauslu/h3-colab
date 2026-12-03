@@ -1,4 +1,5 @@
 # 凭据与敏感信息（绝不入库）
+runtime/colab/hf_token.txt
 colab/hf_token.txt
 *.json.tmp
 /tmp_*
@@ -11,8 +12,10 @@ __pycache__/
 
 # 大文件与本地产物（样片 samples/ 保留，原始 outputs/ 不入库）
 outputs/
+kaggle_tmp/
 *.mp4.tmp
 h3ctl/h3ctl
+h3ctl/cmd/h3ctl/h3ctl
 
 # 系统与编辑器
 .DS_Store

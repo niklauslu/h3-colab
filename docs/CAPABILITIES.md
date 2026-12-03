@@ -1,6 +1,6 @@
 # 能力矩阵（平台 × 能力）
 
-> 最后更新：2026-12-03 · 对应 h3ctl v0.3.0（**L4 × SeedVR2 3B FP8 定为视频超分主力方案**；Kaggle `zimage` 单/双卡 + LoRA 全通；统一产物目录配置与清理）
+> 最后更新：2026-12-03 · 对应 h3ctl v0.4.0（工程化目录重组：`h3ctl/cmd+internal` + `runtime/` + `archive/`；L4 超分主力、Kaggle 生图双卡/LoRA 与统一产物目录全通）
 > 单一事实源：本文件 + `h3ctl stations` + 看板 `/api/state.capabilities`。
 
 ## 总览
@@ -30,11 +30,11 @@
 
 - **选定方案（2026-12-03 定案）**：`vsr` × **L4 FP8** 为视频超分默认主力；T4 仅兼容兜底（GGUF Q4 + BlockSwap + VAE tiling，慢数十倍）；A100 留作可选更快/7B 档。
 - 命令：`h3ctl upscale --input <文件|目录> --session vsr --resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16`；档案已加载过可加 `--skip-load`。
-- 引擎：`colab/vsr_engine.py` 调 SeedVR2 3B 单步 DiT CLI，ffmpeg 无损回混原音轨，产物落统一产物目录（默认 `~/.h3ctl/outputs/<name>_<时间戳>/`，支持 `h3ctl config set output_dir` / `--out`）。
+- 引擎：`runtime/colab/vsr_engine.py` 调 SeedVR2 3B 单步 DiT CLI，ffmpeg 无损回混原音轨，产物落统一产物目录（默认 `~/.h3ctl/outputs/<name>_<时间戳>/`，支持 `h3ctl config set output_dir` / `--out`）。
 - 契约：`mode=upscale`，不经 ComfyUI `/prompt`；看板可观测。
 - **三组实测（2026-12-02）**：L4 FP8 25 帧短样本 137s（2m17s，CU≈1.15）；**L4 FP8 124 帧全片 589s（9m53s，CU≈0.52，1536×896+124帧+AAC 无损）**；T4 GGUF Q4 124 帧全片 8637s（2h24min，CU≈3.37）。同为 124 帧输入时 L4/T4 ≈ 14.7×（整档方案差，非纯 GPU 差）。L4 不开 tiling 时 VAE decode OOM（19.6/22GiB），需 `--tiled --blocks 16`。
 - **实验 B/C 已取消（12-03）**：L4 方案已满足生产需要，无需进一步拆解 GPU 单项差异或做画质盲测。对比契约与结论见 `data/vsr-benchmark.md`。
-- 临时验证脚本 `scripts/vsr_seedvr2_colab.py` **不是用户入口**，仅用于 T4 首轮冒烟。
+- 早期验证脚本 `archive/scripts/vsr_seedvr2_colab.py` **不是用户入口**，已归档。
 
 ### Kaggle · 生视频
 
@@ -46,8 +46,8 @@
 ### Kaggle · 生图（`zimage` 实机已验证，0 CU）
 
 - 栈：ComfyUI 无头批处理（本地 `127.0.0.1:8188/8189`，装在 `/kaggle/tmp/ComfyUI`），由 Go `h3ctl kaggle image` 组装 notebook 并推送/轮询/拉产物/自动补做。
-- 档案：`zimage`（`Comfy-Org/z_image_turbo`，t2i，**实测冷启动 2m44s，单卡热态 32.0s/张 ≈ 112 张/h；T4×2 双卡并行有效 ~25s/张 ≈ 144 张/h，peak RAM 27.1GB，`--workers auto` 在 N ≥ 8 时自动启双卡；已支持单/多 LoRA 叠加，热态 36.1–40.0s/张，peak RAM 22.6GB**）与 `qwen21t`（`Comfy-Org/Qwen-Image-2.1` INT8，t2i + edit 多参考，待实机冒烟），直接复用仓库 `workflows/*_api.json`。
-- 命令：`h3ctl kaggle image --profile zimage|qwen21t [--workers auto|1|2] [--lora hf:...|ds:...|url|/local.safetensors[@0.8]] --name X --prompt "..."` 或 `--jobs kaggle/jobs.image.example.json`。
+- 档案：`zimage`（`Comfy-Org/z_image_turbo`，t2i，**实测冷启动 2m44s，单卡热态 32.0s/张 ≈ 112 张/h；T4×2 双卡并行有效 ~25s/张 ≈ 144 张/h，peak RAM 27.1GB，`--workers auto` 在 N ≥ 8 时自动启双卡；已支持单/多 LoRA 叠加，热态 36.1–40.0s/张，peak RAM 22.6GB**）与 `qwen21t`（`Comfy-Org/Qwen-Image-2.1` INT8，t2i + edit 多参考，待实机冒烟），直接复用仓库 `runtime/workflows/*_api.json`。
+- 命令：`h3ctl kaggle image --profile zimage|qwen21t [--workers auto|1|2] [--lora hf:...|ds:...|url|/local.safetensors[@0.8]] --name X --prompt "..."` 或 `--jobs runtime/kaggle/jobs.image.example.json`。
 - 看板：`/api/state.capabilities` 中 Kaggle 生图已启 `ready`，支持能力筛选、PNG 静帧预览直出与一键复制命令。
 - 详情与实测数据见 `research/kaggle-image.md`。
 

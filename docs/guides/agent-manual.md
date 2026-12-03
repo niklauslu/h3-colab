@@ -7,32 +7,31 @@
 
 ```bash
 uv tool install google-colab-cli          # colab CLI（export PATH="$HOME/.local/bin:$PATH"）
-brew install go && (cd h3ctl && go build -o /usr/local/bin/h3ctl .)   # h3ctl 控制端
+brew install go && make install           # 或: cd h3ctl && go build -o /usr/local/bin/h3ctl ./cmd/h3ctl
 ```
 
-HF token 放 `colab/hf_token.txt`（gated 权重）。`h3ctl stations` 随时看站点矩阵。
+HF token 放 `~/.h3ctl/hf_token.txt` 或 `runtime/colab/hf_token.txt`（gated 权重，绝不入库）。`h3ctl stations` 随时看站点矩阵。
 
 ## 日常指令 → 实际动作（h3ctl 主路径）
 
 | 对 agent 说 | agent 执行 |
 |---|---|
 | 「拉起视频站」 | `h3ctl up h3turbo h3`（裸 VM+按需加载 ~13min；自动开隧道；分段计时）|
-| 「抢位拉起」（A100 503 时） | `h3ctl up --wait h3turbo h3`（20 次×60s 抢位）|
-| 「H3 现在什么状态」 | `h3ctl status h3`（GPU/外壳 phase/队列/隧道）；详细 `h3ctl logs h3 --follow` |
+| 「H3 现在什么状态」 | `h3ctl status h3`（GPU/外壳 phase/队列/隧道）；详细 `h3ctl logs --follow h3` |
 | 「出一条视频：〈提示词〉」 | `h3ctl gen --mode t2v --recipe pika --prompt "<提示词>" --seed 42 --name <短名>` |
 | 「用首尾帧出片」 | 上传帧图 → `h3ctl gen --mode fl2v --keyframe first.jpg=0 --keyframe last.jpg=-1 --prompt "…"`（配方 turbo4 最快 92s）|
 | 「用参考图出片」 | `h3ctl gen --mode ref2v --ref 人物.jpg=image --ref 场景.jpg=image --prompt "subject_definitions: …"`（pika 配方；最多 3 张 --ref）|
 | 「出一条长镜头」 | 同上加 `--seconds 12.25 --width 768 --height 1344`（9:16 竖屏；外壳自动对齐官方帧格点，294 帧 ≈ 7.5min）|
 | 「生一张图」 | `h3ctl load h3image h3` → `h3ctl gen --mode t2i --prompt "…" --width 1024 --height 1024` |
 | 「编辑这张图」 | `h3ctl gen --mode edit --ref 源图.png=image --prompt "改 X，保持主体不变"`（源图先压 ~1024）|
-| 「Kaggle 出一条草稿」 | `h3ctl kaggle gen --name X --prompt-file F.txt --ref 设定.jpg --seed 42 --resolution 480p --seconds 5`（零 CU, T4×2, 上限 720p; 详见 kaggle/README.md）|
-| 「Kaggle 批量生图」 | `h3ctl kaggle image --profile zimage --jobs jobs.image.json`（零 CU, ComfyUI 无头; 单卡 32s/张, N≥8 自动双卡 ~25s/张; `qwen21t` 支持 t2i/edit）|
+| 「Kaggle 出一条草稿」 | `h3ctl kaggle gen --name X --prompt-file F.txt --ref 设定.jpg --seed 42 --resolution 480p --seconds 5`（零 CU, T4×2, 上限 720p; 详见 runtime/kaggle/README.md）|
+| 「Kaggle 批量生图」 | `h3ctl kaggle image --profile zimage --jobs runtime/kaggle/jobs.image.example.json`（零 CU, ComfyUI 无头; 单卡 32s/张, N≥8 自动双卡 ~25s/张; `qwen21t` 支持 t2i/edit）|
 | 「批量出 N 条」 | 循环 `h3ctl gen`（换 seed 抽卡；同参重交=缓存命中秒回）|
 | 「把这条/这批视频超分到 1080p」 | `h3ctl upscale --input <文件或目录> --session vsr --resolution 1080`（自动建 VSR 站、回混音轨、下载到统一产物目录；**唯一用户入口**，详见 `h3-colab` skill 的「视频超分专项」）|
 | 「改一下默认下载目录 / 清理缓存」 | `h3ctl config set output_dir <目录>`（默认 `~/.h3ctl/outputs`）；`h3ctl clean` 看占用，`h3ctl clean --outputs` / `--preview` 清理 |
 | 「换个方案」 | `h3ctl load <档案> h3`（盘上已有文件时 ~1-3min 纯换表）|
 | 「盘上有哪些方案」 | `h3ctl loaded h3` |
-| 「VM 日志看看」 | `h3ctl logs h3 --file setup`（或 comfy/api/err/daemon/all；--follow 跟踪）|
+| 「VM 日志看看」 | `h3ctl logs --file setup h3`（或 comfy/api/err/daemon/all；`--follow` 跟踪；flag 放位置参数之前）|
 | 「收工」 | **只听用户显式指令** → `h3ctl down h3`（VM 盘销毁，产出已即时下载本地）|
 | 「VM 还开着呢」 | 闲置 ~10min 无动静时主动提醒用户（铁律：销毁永不擅自执行）|
 
@@ -57,8 +56,8 @@ h3ctl upscale --input <文件|目录> [--session vsr] [--machine L4|A100|T4]
               [--no-audio] [--dry-run]
 ```
 
-`--resolution` 是短边像素；`--batch-size` 必须 4n+1。T4 必须配 `--tiled --blocks 16 --tile-size 512`。
-`scripts/vsr_seedvr2_colab.py` 只是验证脚本，**不要在新流程里调用**；agent 请加载 `skills/h3-colab/SKILL.md`（本地 WorkBuddy 经 `.workbuddy/skills/h3-colab` 软链加载）——它是项目唯一 skill、配合 `h3ctl` 使用，超分细节在其「视频超分专项」章节。
+`--resolution` 是短边像素；`--batch-size` 必须 4n+1。L4 主力配 `--resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16`；T4 兜底加 `--batch-size 5 --chunk-size 25 --model seedvr2_ema_3b-Q4_K_M.gguf`。
+`archive/scripts/vsr_seedvr2_colab.py` 已归档，**不要在新流程里调用**；agent 请加载 `skills/h3-colab/SKILL.md`（本地 WorkBuddy 经 `.workbuddy/skills/h3-colab` 软链加载）——它是项目唯一 skill、配合 `h3ctl` 使用，超分细节在其「视频超分专项」章节。
 
 节点寻址/工作流 JSON 全部封装在外壳 TEMPLATES 内，agent 永不接触。
 提示词建议（ref2v/edit）：`subject_definitions:` + `<Picture N>` 位置标记（官方格式）。
@@ -74,8 +73,8 @@ ref2v 参考图顺序即 `<Picture 1..3>`（人物板在前、场景板在后是
 ## 常见问题排查（agent 排查顺序）
 
 1. **隧道不通**：`curl -s localhost:8188/health` → `h3ctl tunnel h3` 重开（8188+8189 双转发）
-2. **A100 分配 503**：`h3ctl up --wait` 抢位模式；高峰期常态
-3. **生成报缺模型/节点**：`h3ctl logs h3 --file err` 看外壳报错；档案不对就 `h3ctl load` 正确档案
+2. **A100 分配 503**：Colab 高峰容量不足，先 `colab sessions` 确认无僵尸，稍后重试或改走 Kaggle T4×2
+3. **生成报缺模型/节点**：`h3ctl logs --file err h3` 看外壳报错；档案不对就 `h3ctl load` 正确档案
 4. **速度突然变慢**：`h3ctl status h3` 确认 A100-40GB；L4/T4 会被 gate 直接拦（视频档案）。长镜头（>124 帧）与 768×1344 都会线性拉长采样（294 帧 ≈ 7.5min 属正常，不是故障）
 5. **CU 不足**：`colab usage` 取权威余额（[cost-analysis.md §六热跑速查](../data/cost-analysis.md) 同口径）；省钱=批量出片摊薄冷启动 ~1.2 CU
 6. **ComfyUI 卡死**：`h3ctl down` 后重开（外壳 poll 已有异常保护+僵尸 20min 兜底，不会堵死收结果）

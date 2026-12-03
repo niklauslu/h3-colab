@@ -8,7 +8,7 @@
 | 决策点 | 结论 | 关键理由 |
 |---|---|---|
 | **控制入口** | **Go `h3ctl kaggle image` 一等公民**，不维护手工 Python 模板 | 本地编排、参数校验、参考图注入、`.ipynb` 组装、push/轮询/补做/回收与看板全部收口在 `h3ctl`；远端仅由 Go 动态生成极薄执行载荷 |
-| **执行引擎** | **ComfyUI 无头批处理**（本地 `127.0.0.1:8188`，无隧道/无 Gradio） | 一套极薄 runner 同时覆盖 `zimage`（6B）与 `qwen21t`（20B INT8，含 t2i / 多参考 / 局部编辑 / 中文文字 / RGBA），直接复用仓库已验证的 `workflows/*_api.json` 与 Colab 同源权重，免去每模型手写一套 Diffusers 引擎 |
+| **执行引擎** | **ComfyUI 无头批处理**（本地 `127.0.0.1:8188`，无隧道/无 Gradio） | 一套极薄 runner 同时覆盖 `zimage`（6B）与 `qwen21t`（20B INT8，含 t2i / 多参考 / 局部编辑 / 中文文字 / RGBA），直接复用仓库已验证的 `runtime/workflows/*_api.json` 与 Colab 同源权重，免去每模型手写一套 Diffusers 引擎 |
 | **权重与磁盘** | `Comfy-Org/z_image_turbo` & `Comfy-Org/Qwen-Image-2.1`，放 `/kaggle/tmp/` | 与 Colab `bootstrap_h3.py` 完全同源；ComfyUI 仓库与权重全落 `/kaggle/tmp`（并支持复用挂载 Dataset），避免触发 `/kaggle/working` 20GB 输出上限 |
 | **双卡策略** | 支持 `--workers auto\|1\|2`（双端口 8188/8189 + 错峰首载锁）；`auto` 在 `zimage` 且 **N ≥ 8** 时自动启双卡 | 实测双卡 `peak RAM 27.1GB/30GB` 零 OOM；因共享 PCIe/RAM 换入换出，单卡热态 32s → 双卡并发有效 ~25s/张（~144 张/h，1.28×），小批走单卡、大批（≥8）走双卡最优 |
 | **Web Dashboard** | 同步打通 `dashboard.go` / `dashboard.html` | Kaggle 生图任务带 `capability="image"`、`profile`、`width`/`height`，产物 PNG 直出缩略图（`Still: true`，不走 ffmpeg），支持能力筛选、尺寸文案和一键复制命令 |
@@ -47,7 +47,7 @@ h3ctl kaggle image --profile qwen21t --name shot01 --prompt-file prompt.txt --wi
 h3ctl kaggle image --profile qwen21t --mode edit --name edit01 --ref canvas.png --ref mat.png --prompt "..."
 
 # 批量清单（--workers auto 在 zimage 且 N ≥ 8 时自动启双卡，也可手动 --workers 1|2）
-h3ctl kaggle image --profile zimage --jobs kaggle/jobs.image.example.json --workers auto --dry-run
+h3ctl kaggle image --profile zimage --jobs runtime/kaggle/jobs.image.example.json --workers auto --dry-run
 ```
 
 ## 4. 实机冒烟数据（2026-12-02 · `zimage` × Kaggle T4×2）
