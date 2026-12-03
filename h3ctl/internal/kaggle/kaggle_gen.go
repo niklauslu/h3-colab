@@ -36,6 +36,9 @@ func CmdKaggle(args []string) error {
              --seed 42  --resolution 360p|480p|540p|720p  --aspect 9:16  --seconds 5
              --steps 4  --variant fused|pdmd|dmad|official  --jobs jobs.json(批量)
              --out 目录(默认读 h3ctl config output_dir)  --timeout N(缺省自动估算)  --dry-run
+  upscale    视频超分批处理(SeedVR2 GGUF Q4, T4×2 双卡并行): 3B/7B 各占一卡, 自动回混音轨
+             --input 视频|目录  --profile 3b|7b|3b,7b  --name N  --resolution 896
+             --batch-size 9  --blocks 0(自动32/36)  --tile-size 512  --out 目录  --timeout N  --dry-run
   image      生图批处理(ComfyUI 无头): 支持 zimage(t2i, T4×2 双卡并行) / qwen21t(t2i|edit)
              --profile zimage|qwen21t  --mode t2i|edit  --workers auto|1|2  --name N
              --prompt "..." | --prompt-file F  --width 1024  --height 1024  --seed 42
@@ -53,6 +56,8 @@ func CmdKaggle(args []string) error {
 		return cmdKaggleGen(rest)
 	case "image":
 		return cmdKaggleImage(rest)
+	case "upscale":
+		return cmdKaggleUpscale(rest)
 	case "status":
 		fs := flag.NewFlagSet("kaggle status", flag.ExitOnError)
 		if err := fs.Parse(rest); err != nil {
@@ -144,7 +149,7 @@ func CmdKaggle(args []string) error {
 		fmt.Print(out)
 		return nil
 	default:
-		return fmt.Errorf("未知子命令 %q (可用: gen/image/status/logs/output/quota/list, 无参看帮助)", sub)
+		return fmt.Errorf("未知子命令 %q (可用: gen/image/upscale/status/logs/output/quota/list, 无参看帮助)", sub)
 	}
 }
 
@@ -289,46 +294,46 @@ func cmdKaggleGen(args []string) error {
 						continue
 					}
 					seenSize[kname] = true
-						b, err := shrinkInlineImg(r, imgOpts)
-						if err != nil {
-							return err
-						}
-						total += base64.StdEncoding.EncodedLen(len(b))
+					b, err := shrinkInlineImg(r, imgOpts)
+					if err != nil {
+						return err
 					}
-				}
-				if total > 600*1024 {
-					mode = "dataset"
-					logx.Infof(kaggleMod, "ref-mode=auto: 内联 b64 约 %.0fKB 超 600KB 阈值 → 自动改走 dataset 挂载", float64(total)/1024)
-				} else {
-					mode = "inline"
+					total += base64.StdEncoding.EncodedLen(len(b))
 				}
 			}
-			switch mode {
-			case "inline":
-				refsPreload, err = kaggleInlineRefs(jobs, imgOpts)
-				if err != nil {
-					return err
-				}
-			case "dataset":
-				refDatasetSlug, err = kaggleRefsDataset(user, *name, jobs, imgOpts)
-				if err != nil {
-					return err
-				}
-			default:
-				return fmt.Errorf("--ref-mode 需 auto|inline|dataset, 收到 %s", *refMode)
+			if total > 600*1024 {
+				mode = "dataset"
+				logx.Infof(kaggleMod, "ref-mode=auto: 内联 b64 约 %.0fKB 超 600KB 阈值 → 自动改走 dataset 挂载", float64(total)/1024)
+			} else {
+				mode = "inline"
 			}
 		}
+		switch mode {
+		case "inline":
+			refsPreload, err = kaggleInlineRefs(jobs, imgOpts)
+			if err != nil {
+				return err
+			}
+		case "dataset":
+			refDatasetSlug, err = kaggleRefsDataset(user, *name, jobs, imgOpts)
+			if err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("--ref-mode 需 auto|inline|dataset, 收到 %s", *refMode)
+		}
+	}
 
-		// ---- 组 notebook ipynb(默认读内嵌 runtime/kaggle, 支持 H3CTL_RUNTIME_DIR 覆盖) ----
-		engine, _, err := config.ReadRuntimeFile("kaggle/engine/run_h3_batch.py")
-		if err != nil {
-			return fmt.Errorf("引擎缺失(kaggle/engine/run_h3_batch.py): %w", err)
-		}
-		step1, _, err := config.ReadRuntimeFile("kaggle/notebook/step1_download.py")
-		if err != nil {
-			return err
-		}
-		step2, _, err := config.ReadRuntimeFile("kaggle/notebook/step2_batch.py")
+	// ---- 组 notebook ipynb(默认读内嵌 runtime/kaggle, 支持 H3CTL_RUNTIME_DIR 覆盖) ----
+	engine, _, err := config.ReadRuntimeFile("kaggle/engine/run_h3_batch.py")
+	if err != nil {
+		return fmt.Errorf("引擎缺失(kaggle/engine/run_h3_batch.py): %w", err)
+	}
+	step1, _, err := config.ReadRuntimeFile("kaggle/notebook/step1_download.py")
+	if err != nil {
+		return err
+	}
+	step2, _, err := config.ReadRuntimeFile("kaggle/notebook/step2_batch.py")
 	if err != nil {
 		return err
 	}
@@ -846,7 +851,6 @@ func kaggleLogTail(raw string) string {
 	}
 	return strings.Join(lines, "\n")
 }
-
 
 // kagglePrune — 只留 outputs/ 子树; kernels output 会把 /kaggle/working 全量拉回
 // (Wan2GP 仓库 .git ~60MB、jobs.json 等), --file-pattern 实测不过滤
