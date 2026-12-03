@@ -150,21 +150,25 @@ MODEL_PROFILES = {
         ],
         "hf": ("Comfy-Org/MiniMax-H3", None),
     },
-    # 视频超分档 (2026-12-02): SeedVR2 3B 单步 DiT + 共享 VAE。
+    # 视频超分档 (2026-12-02, 7B 2026-12-03): SeedVR2 3B/7B 单步 DiT + 共享 VAE。
     # 走 inference_cli.py 独立引擎(非 ComfyUI 节点), 权重落在 /content/models/vsr,
     # 由 colab/vsr_engine.py 以 --model-dir 直接读取; L4/A100 默认 FP8, T4 可切 GGUF Q4。
+    # 坑㉖: 7B FP8 必须用 AInVFX 的 mixed_block35_fp16 版——CLI registry 只认这个名字;
+    #       numz 仓库的 seedvr2_ema_7b_fp8_e4m3fn.safetensors 会被 argparse choices 拒收(退出码 2)。
     "vsr": {
         "dir": "vsr",
         "files": [
             "ema_vae_fp16.safetensors",
             "seedvr2_ema_3b_fp8_e4m3fn.safetensors",
             "seedvr2_ema_3b-Q4_K_M.gguf",
+            "seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors",
         ],
         "hf": [("numz/SeedVR2_comfyUI",
                 ["ema_vae_fp16.safetensors",
                  "seedvr2_ema_3b_fp8_e4m3fn.safetensors"]),
                ("AInVFX/SeedVR2_comfyUI",
-                ["seedvr2_ema_3b-Q4_K_M.gguf"])],
+                ["seedvr2_ema_3b-Q4_K_M.gguf",
+                 "seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors"])],
     },
 }
 _PROFILE = load_config()["weights_profile"]

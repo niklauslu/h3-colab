@@ -64,18 +64,22 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 
 **机型与参数**
 
-| 机型 | 显存 | 命令增量 | 结论 |
+| 机型/档 | 显存 | 命令增量 | 结论 |
 |---|---|---|---|
-| L4 | 22GB | `--resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16`（3B FP8） | **主力方案**：124 帧全片 2× 全链路 589s（9m53s，CU≈0.52，帧数无损）+ AAC；25 帧短样本 137s。**必须开 tiling+BlockSwap**，否则 VAE decode OOM（19.6/22GiB）。勿用短样本外推全片 |
-| A100 | 40GB | `--machine A100` | 更快但 CU 更贵；7B 档留作未来可选 |
+| **L4 · 3B** | 22GB | `--resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16`（3B FP8，默认） | **吞吐主力**：124 帧全片 2× 全链路 589s（9m53s，CU≈0.52，帧数无损）+ AAC；25 帧短样本 137s。**必须开 tiling+BlockSwap**，否则 VAE decode OOM（19.6/22GiB）。勿用短样本外推全片 |
+| **L4 · 7B** | 22GB | 3B 参数基础上改 `--blocks 32 --model seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors` | **画质优选档**：同片端到端 690s（11m30s，仅慢 14%），CU≈0.46，毛发/皮肤/眼镜反光质感可辨提升，成本反降。人脸特写/成片交付用；首次需 load 拉 8.47GB 权重 |
+| A100 | 40GB | `--machine A100` | 更快但 CU 更贵；未实测超分 |
 | T4 | 15GB | `--machine T4 --tiled --blocks 16 --batch-size 5 --tile-size 512 --chunk-size 25 --model seedvr2_ema_3b-Q4_K_M.gguf --resolution 896` | 仅兼容验证：124 帧 2× 耗时 8637s（≈2h24min），只作兜底 |
+
+**选档规则**：批量/时效优先 → 3B；人脸特写/毛发织物/成片交付 → 7B。两档同为 L4、同分辨率、同 batch/tiling，仅模型与 blocks 不同。
 
 `--resolution` 是**短边像素**：768×448 横屏 `1080` 得 1851×1080，`896` 才是 2×（1536×896）。竖屏 1080×1920 需先裁切/补边，不属纯超分，先问用户。
 
 **超分专属坑**
+- **7B 权重名必须精确**：只能用 `seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors`（AInVFX 混合精度版）。numz 仓库的 `seedvr2_ema_7b_fp8_e4m3fn.safetensors` 会被 CLI argparse choices 拒收（退出码 2）。不要凭 HF 网页直觉猜名字，以 CLI `model_registry.py` 为准。
 - 档案已 `h3ctl load vsr <会话>` 过时加 `--skip-load`，跳过加载阶段，避免隧道空闲断链。
-- 隧道必须在 `h3ctl upscale` 同一条命令内启动（或先 `h3ctl tunnel --background <会话>`），否则本地 8188 无监听。
-- `L4/A100 Service Unavailable` 是 Colab 容量问题不是权限；`colab sessions` 确认无僵尸后改 T4 或稍后重试，不要无限重试。
+- 隧道必须在 `h3ctl upscale` **同一个后台 task** 内启动并 **`sleep 8` 等握手**：`tunnel --background` 是 `cmd.Start()` 异步启动 SSH，隔 2s 检查 health 会 connection refused；且每个 Bash 调用结束会回收其进程组，隧道必须和 upscale 同 task 才能活到跑完。正确范式：`tunnel --background <s> && sleep 8 && curl health && upscale ...`（整体 run_in_background）。
+- `L4/A100 Service Unavailable` 是 Colab 容量问题不是权限；`colab ls` 确认无僵尸后改 T4 或稍后重试（内部有 3 次重试，第 2 次常成功），不要无限重试。
 - `prompt 不能为空` / `seconds 超出范围`：说明走到了生成分支，检查 mode 是否为 `upscale`、外壳是否最新版。
 - `VAE OOM`：优先 `--tiled --tile-size 512 --tile-overlap 64` 并降 `--batch-size`；仍失败降 `--resolution`。
 - 输出无声：确认源片有音轨且未加 `--no-audio`，用 `ffprobe` 核对。全黑帧：换 `--model seedvr2_ema_3b_fp8_e4m3fn.safetensors` 或把 `--color` 改 `lab`。
