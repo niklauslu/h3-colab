@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"strings"
 
-	"h3ctl/internal/cliutil"
-	"h3ctl/internal/config"
-	"h3ctl/internal/logx"
-	"h3ctl/internal/stations"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/cliutil"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/config"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/stations"
 )
 
 func CmdUp(args []string) error {

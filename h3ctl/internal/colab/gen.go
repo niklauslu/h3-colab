@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"h3ctl/internal/cliutil"
-	"h3ctl/internal/config"
-	"h3ctl/internal/jsonx"
-	"h3ctl/internal/logx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/cliutil"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/config"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/jsonx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
 )
 
 func HTTPReq(method, path string, port int, body []byte, ctype string, timeout time.Duration) (int, []byte, error) {

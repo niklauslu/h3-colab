@@ -20,10 +20,10 @@ import (
 	"strings"
 	"time"
 
-	"h3ctl/internal/boardstate"
-	"h3ctl/internal/cliutil"
-	"h3ctl/internal/config"
-	"h3ctl/internal/logx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/boardstate"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/cliutil"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/config"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
 )
 
 // CmdKaggle — 子命令分发
@@ -319,18 +319,16 @@ func cmdKaggleGen(args []string) error {
 			}
 		}
 
-		// ---- 组 notebook ipynb(引擎与模板读仓库 runtime/kaggle) ----
-		root := config.ProjRoot()
-		enginePath := config.RuntimePath(root, "kaggle", "engine", "run_h3_batch.py")
-		engine, err := os.ReadFile(enginePath)
+		// ---- 组 notebook ipynb(默认读内嵌 runtime/kaggle, 支持 H3CTL_RUNTIME_DIR 覆盖) ----
+		engine, _, err := config.ReadRuntimeFile("kaggle/engine/run_h3_batch.py")
 		if err != nil {
-			return fmt.Errorf("引擎缺失(应有 runtime/kaggle/engine/run_h3_batch.py): %w", err)
+			return fmt.Errorf("引擎缺失(kaggle/engine/run_h3_batch.py): %w", err)
 		}
-		step1, err := os.ReadFile(config.RuntimePath(root, "kaggle", "notebook", "step1_download.py"))
+		step1, _, err := config.ReadRuntimeFile("kaggle/notebook/step1_download.py")
 		if err != nil {
 			return err
 		}
-		step2, err := os.ReadFile(config.RuntimePath(root, "kaggle", "notebook", "step2_batch.py"))
+		step2, _, err := config.ReadRuntimeFile("kaggle/notebook/step2_batch.py")
 	if err != nil {
 		return err
 	}

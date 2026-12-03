@@ -1,6 +1,6 @@
 # 能力矩阵（平台 × 能力）
 
-> 最后更新：2026-12-03 · 对应 h3ctl v0.3.0（L4 超分主力、Kaggle 生图双卡/LoRA、统一产物目录、`h3ctl`+`web` 工程化与 `runtime/` 收敛全通）
+> 最后更新：2026-12-03 · 对应 h3ctl v0.3.1（根目录 `go.mod` + `runtime/` `go:embed` 真·单二进制分发；L4 超分主力、Kaggle 生图双卡/LoRA、统一产物目录与 `h3ctl`/`web` 工程化全通）
 > 单一事实源：本文件 + `h3ctl stations` + 看板 `/api/state.capabilities`。
 
 ## 总览（功能 × 平台）

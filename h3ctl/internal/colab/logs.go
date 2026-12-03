@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"h3ctl/internal/cliutil"
-	"h3ctl/internal/logx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/cliutil"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
 )
 
 var vmLogs = map[string]string{

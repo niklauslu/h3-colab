@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"h3ctl/internal/config"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/config"
 )
 
 // RunsCap — runs 历史软上限(与看板组装同一口径, 防止 JSON 无界膨胀)

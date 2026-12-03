@@ -16,8 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"h3ctl/internal/cliutil"
-	"h3ctl/internal/logx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/cliutil"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
 )
 
 const cfgMod = "配置"
@@ -45,46 +45,6 @@ func ConfigPath() string { return filepath.Join(H3ctlDir(), "config.json") }
 
 // DefaultOutputDir — 默认统一产物根目录(~/.h3ctl/outputs)
 func DefaultOutputDir() string { return filepath.Join(H3ctlDir(), "outputs") }
-
-// ProjRoot — 定位仓库根目录: 优先查找 runtime/colab/bootstrap_h3.py(兼容回退旧 colab/bootstrap_h3.py)
-func ProjRoot() string {
-	hasSentinel := func(d string) bool {
-		if _, err := os.Stat(filepath.Join(d, "runtime", "colab", "bootstrap_h3.py")); err == nil {
-			return true
-		}
-		if _, err := os.Stat(filepath.Join(d, "colab", "bootstrap_h3.py")); err == nil {
-			return true
-		}
-		return false
-	}
-	if ex, err := os.Executable(); err == nil {
-		for d := filepath.Dir(ex); d != "/" && d != "."; d = filepath.Dir(d) {
-			if hasSentinel(d) {
-				return d
-			}
-		}
-	}
-	wd, _ := os.Getwd()
-	for d := wd; d != "/" && d != "."; d = filepath.Dir(d) {
-		if hasSentinel(d) {
-			return d
-		}
-	}
-	return wd
-}
-
-// RuntimePath — 解析仓库 runtime/<parts...> 路径(兼容回退旧顶层路径)
-func RuntimePath(root string, parts ...string) string {
-	rt := filepath.Join(append([]string{root, "runtime"}, parts...)...)
-	if _, err := os.Stat(rt); err == nil {
-		return rt
-	}
-	legacy := filepath.Join(append([]string{root}, parts...)...)
-	if _, err := os.Stat(legacy); err == nil {
-		return legacy
-	}
-	return rt
-}
 
 // ExpandPath — 展开 ~ 前缀并 Clean; 空串原样返回
 func ExpandPath(p string) string {

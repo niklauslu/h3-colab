@@ -23,10 +23,11 @@ Turn open-source **MiniMax H3** video generation, budget image generation, and *
 ## Quick Start
 
 ```bash
-# 0) One-time setup
+# 0) One-time setup (single self-contained binary — no repo clone or Node.js required)
 uv tool install google-colab-cli && export PATH="$HOME/.local/bin:$PATH"
 colab status -s h3                       # first run triggers OAuth; check balance via `colab usage`
-brew install go && make install          # or: cd h3ctl && go build -o /usr/local/bin/h3ctl ./cmd/h3ctl
+go install github.com/niklauslu/h3-colab/h3ctl/cmd/h3ctl@latest
+# Or from a local clone: make install
 
 # 1) Bring up a station (bare VM + incremental HF weight load)
 h3ctl up h3turbo h3
@@ -44,13 +45,16 @@ h3ctl down h3
 ## Architecture
 
 ```text
+go.mod     Root Go module (github.com/niklauslu/h3-colab) — enables `go install .../h3ctl/cmd/h3ctl`
 h3ctl/     Go CLI control plane (cmd/h3ctl + internal/*, pure stdlib)
-web/       Dashboard frontend (Vite + Vue 3 + Tailwind CSS → embedded into h3ctl)
-runtime/   Remote payloads loaded/uploaded by h3ctl (colab/, kaggle/, workflows/)
+web/       Dashboard frontend (Vite + Vue 3 + Tailwind CSS → embedded into h3ctl/internal/dashboard/dist)
+runtime/   Remote GPU payloads (colab/, kaggle/, workflows/) — embedded into h3ctl via runtime/embed.go
 skills/    Open-source agent skill (skills/h3-colab/, Apache-2.0)
 docs/      Guides, benchmarks, research, design prototypes
 samples/   Curated measured outputs (video, image, Kaggle zimage + LoRA, VSR)
 ```
+
+**Why Go locally + Python remotely?** Local orchestration (CLI, SSH tunnels, polling, config/clean, web server) runs as one zero-dependency Go binary, while remote GPU execution stays in Python to integrate natively with PyTorch/CUDA, ComfyUI, HuggingFace Hub, and Kaggle Jupyter kernels. Both `web/` static assets and `runtime/` Python/JSON payloads (~200 KB) are compiled into `h3ctl` via `go:embed`, so the binary runs standalone from any directory with zero external files. Developers iterating on `runtime/` can override at runtime with `H3CTL_RUNTIME_DIR=./runtime` (HF tokens are never embedded; put optional gated tokens in `~/.h3ctl/hf_token.txt`).
 
 Core principles: fire-and-poll execution · direct HF CDN weights (no Drive/GCS) · `127.0.0.1` SSH tunnel only (zero public exposure) · hard machine×profile preflight gating · unified configurable output dir (`~/.h3ctl/outputs`) · explicit-only VM teardown.
 

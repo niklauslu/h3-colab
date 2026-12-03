@@ -2,7 +2,7 @@
 
 > `h3ctl gen` 全场景命令参考（人类视角的完整目录）。当前契约的唯一事实源是外壳 `runtime/colab/h3api.py` TEMPLATES；
 > agent 日常一句话指令模板见 [`agent-manual.md`](agent-manual.md)；Kaggle 线详见 [`../../runtime/kaggle/README.md`](../../runtime/kaggle/README.md)。
-> 最后更新：2026-12-03 · 对应 h3ctl v0.3.0
+> 最后更新：2026-12-03 · 对应 h3ctl v0.3.1
 
 ## 视频超分（VSR · h3ctl upscale）
 
@@ -89,7 +89,7 @@ h3ctl status h3 && h3ctl logs --follow h3 && h3ctl down h3   # 销毁只听显�
 h3ctl dashboard                                              # 本地实时看板(只读): http://127.0.0.1:18080
 ```
 
-看板细则：Kaggle+Colab 双线一页看全、`/history` 历史分页、逐条抽帧预览；数据固定 `~/.h3ctl/`（与启动目录无关；源码运行用 `cd h3ctl && go run ./cmd/h3ctl dashboard`）。
+看板细则：Kaggle+Colab 双线一页看全、`/history` 历史分页、逐条抽帧预览；数据固定 `~/.h3ctl/`（与启动目录无关；源码直接运行用 `go run ./h3ctl/cmd/h3ctl dashboard`）。
 
 ## 历史脚本归档
 

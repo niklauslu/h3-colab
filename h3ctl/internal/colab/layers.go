@@ -13,10 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"h3ctl/internal/cliutil"
-	"h3ctl/internal/config"
-	"h3ctl/internal/logx"
-	"h3ctl/internal/stations"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/cliutil"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/stations"
 )
 
 // vmUp: 层1 —— 裸 VM(不含权重)。port/comfyPort=本地隧道端口(多会话并行错开)。
@@ -75,8 +74,8 @@ func vmUp(session, machine string, highMem, dryRun bool, port, comfyPort int) er
 	logx.Okf("计时", "①建VM: %s", time.Since(t0).Round(time.Second))
 
 	tU := time.Now()
-	logx.Startf("上传", "引导文件(runtime/colab + runtime/workflows, config profile=none)…")
-	if err := uploadBootstrap(session, config.ProjRoot(), "none"); err != nil {
+	logx.Startf("上传", "引导文件(colab + workflows, config profile=none)…")
+	if err := uploadBootstrap(session, "none"); err != nil {
 		return err
 	}
 	logx.Okf("计时", "②上传: %s", time.Since(tU).Round(time.Second))
@@ -150,7 +149,7 @@ func loadProfile(session, profile string) error {
 	}
 	logx.Startf("加载", "会话=%s → 档案=%s(%s) [差异增量: 盘上已有秒过]", session, profile, st.Kind)
 	t0 := time.Now()
-	if err := uploadBootstrap(session, config.ProjRoot(), profile); err != nil {
+	if err := uploadBootstrap(session, profile); err != nil {
 		return err
 	}
 	logx.Startf("加载", "依赖安装(幂等, 已装秒过)…")

@@ -23,10 +23,10 @@ import (
 	"strings"
 	"time"
 
-	"h3ctl/internal/boardstate"
-	"h3ctl/internal/cliutil"
-	"h3ctl/internal/config"
-	"h3ctl/internal/logx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/boardstate"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/cliutil"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/config"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
 )
 
 type kaggleLoraSpec struct {
@@ -359,13 +359,12 @@ func cmdKaggleImage(args []string) error {
 		}
 	}
 
-	// ---- 读取仓库官方 runtime/workflows/*_api.json ----
-	root := config.ProjRoot()
+	// ---- 读取官方 workflows/*_api.json(默认读内嵌 runtime/workflows, 支持 H3CTL_RUNTIME_DIR 覆盖) ----
 	wfMap := map[string]json.RawMessage{}
 	for m, fname := range prof.Workflows {
-		b, err := os.ReadFile(config.RuntimePath(root, "workflows", fname))
+		b, _, err := config.ReadRuntimeFile("workflows/" + fname)
 		if err != nil {
-			return fmt.Errorf("workflow 模板缺失 runtime/workflows/%s: %w", fname, err)
+			return fmt.Errorf("workflow 模板缺失 workflows/%s: %w", fname, err)
 		}
 		wfMap[m] = json.RawMessage(b)
 	}

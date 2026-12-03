@@ -11,16 +11,16 @@ web-dev:
 	cd web && npm run dev
 
 build:
-	cd h3ctl && go build -o h3ctl ./cmd/h3ctl
+	go build -o h3ctl/h3ctl ./h3ctl/cmd/h3ctl
 
 test:
-	cd h3ctl && go test -v -count=1 ./...
+	go test -v -count=1 ./h3ctl/... ./runtime/...
 
 vet:
-	cd h3ctl && go vet ./...
+	go vet ./h3ctl/... ./runtime/...
 
 install:
-	cd h3ctl && go build -o $(PREFIX)/h3ctl ./cmd/h3ctl
+	go build -o $(PREFIX)/h3ctl ./h3ctl/cmd/h3ctl
 
 clean-bin:
 	rm -f h3ctl/h3ctl

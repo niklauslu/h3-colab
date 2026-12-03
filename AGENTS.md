@@ -9,9 +9,10 @@
 
 | 目录 | 职责 | 修改约束 |
 |---|---|---|
-| `h3ctl/` | Go 控制端工程（`cmd/h3ctl` + `internal/*`），`module h3ctl` | **纯 Go stdlib，零第三方依赖**；禁止引入外部 Go 模块 |
-| `web/` | 看板前端工程（Vite + Vue 3 + TypeScript + Tailwind CSS v4） | `npm run build` 产出静态文件到 `h3ctl/internal/dashboard/dist/`；`dist/` 随仓库提交以保证纯 Go 用户无需 Node 即可 `go build` |
-| `runtime/` | `h3ctl` 运行期读取/上传的远端负载（`colab/`、`kaggle/`、`workflows/`） | 任何文件名/接口变动必须同步检查 `h3ctl/internal/{colab,kaggle}` 与 `internal/config/config_test.go` |
+| `go.mod` | 根目录 Go 模块（`github.com/niklauslu/h3-colab`） | 支持直接 `go install github.com/niklauslu/h3-colab/h3ctl/cmd/h3ctl@latest` 与根目录 `go test/build` |
+| `h3ctl/` | Go 控制端工程（`cmd/h3ctl` + `internal/*`） | **纯 Go stdlib，零第三方依赖**；禁止引入外部 Go 模块 |
+| `web/` | 看板前端工程（Vite + Vue 3 + TypeScript + Tailwind CSS v4） | `npm run build` 产出静态文件到 `h3ctl/internal/dashboard/dist/`；`dist/` 随仓库提交以保证纯 Go 用户无需 Node 即可 `go build` / `go install` |
+| `runtime/` | 云端 GPU 执行负载（`colab/`、`kaggle/`、`workflows/`）+ `embed.go` | 经 `runtime/embed.go` 显式 `//go:embed` 编进 `h3ctl` 单二进制（开发期可用 `H3CTL_RUNTIME_DIR=./runtime` 覆盖）；**严禁对 `colab/*` 用通配符**以防误嵌入 `hf_token.txt`；改动文件名必须同步检查 `embed.go` 与 `internal/config/config_test.go` |
 | `skills/` | 开源 Agent 操作 Skill 实体（`skills/h3-colab/`，Apache-2.0） | 权威实体在此；`.workbuddy/skills/h3-colab` 仅本地软链 |
 | `docs/` | 架构、指南、实测数据、调研、看板设计原型（`docs/prototypes/`） | 详细文档下沉至此，根目录 README 保持精简 |
 | `samples/` | 受 Git 管理的精选实测样片库 | 只收录代表性样片，注意控制体积；临时运行产物绝不入库 |

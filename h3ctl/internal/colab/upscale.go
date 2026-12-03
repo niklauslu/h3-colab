@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"h3ctl/internal/cliutil"
-	"h3ctl/internal/config"
-	"h3ctl/internal/jsonx"
-	"h3ctl/internal/logx"
-	"h3ctl/internal/stations"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/cliutil"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/config"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/jsonx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/stations"
 )
 
 // upscale — 视频超分用户入口(唯一)。契约: /upload → /generate(mode=upscale) →

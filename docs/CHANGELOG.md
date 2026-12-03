@@ -7,6 +7,14 @@
 
 # Changelog
 
+## [0.3.1] - 2026-12-03
+
+### 真·单二进制分发（`runtime/` 内嵌 + 根目录 `go.mod`）与 README 精简
+
+- **根目录 Go 模块**：`go.mod` 升至仓库根目录（`module github.com/niklauslu/h3-colab`），开源用户可直接一行 `go install github.com/niklauslu/h3-colab/h3ctl/cmd/h3ctl@latest` 安装完整 CLI，无需克隆仓库或安装 Node.js；开发者在根目录可直接 `go run ./h3ctl/cmd/h3ctl`。
+- **内嵌远端运行时负载**：新增 `runtime/embed.go` 将 `runtime/{colab,kaggle,workflows}`（~200 KB）显式白名单 `//go:embed` 编进 `h3ctl`（严禁通配 `colab/*`，单测强制断言 `hf_token.txt` 绝不内嵌），脱离仓库在任意目录均可独立运行；新增 `h3ctl/internal/config/runtime.go` 支持开发者通过 `H3CTL_RUNTIME_DIR=./runtime` 实时覆盖本地 `.py`/`.json`，可选 HF token 优先读取 `~/.h3ctl/hf_token.txt`。
+- **README 头部优化与开源说明**：移除双语 README 顶部的版本/变更记录块，改为更清爽的标题导航与一句话定位，并补充「本地 Go 控制面 + 云端 Python 执行面」及单二进制内嵌说明。
+
 ## [0.3.0] - 2026-12-03
 
 ### 工程化重构、前端 Vite/Vue/Tailwind 化、AGENTS.md 与 README 优化

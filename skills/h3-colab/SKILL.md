@@ -90,7 +90,7 @@ agent_created: true
 本 skill 随 `h3-colab` 仓库以 **Apache-2.0** 开源，是配合 `h3ctl` 使用的唯一 agent 入口：
 
 - 权威路径 `skills/h3-colab/`（随仓库开源）；本地 WorkBuddy 通过 `.workbuddy/skills/h3-colab` 软链加载，`.workbuddy/` 整体不入库。
-- 复用：把整个 `skills/h3-colab/` 目录复制到目标工作区的 `.workbuddy/skills/`（或建软链）即可；同时按仓库 README 准备 `h3ctl` 与 Colab CLI 授权。
+- 复用：把整个 `skills/h3-colab/` 目录复制到目标工作区的 `.workbuddy/skills/`（或建软链）即可；执行端只需 `go install github.com/niklauslu/h3-colab/h3ctl/cmd/h3ctl@latest`（单二进制已内嵌看板与全部远端负载，无需保留仓库目录）并完成 Colab CLI 授权。
 - 实测结论来自 `docs/data/vsr-benchmark.md`，新增数据请回写该文件，不要只留在会话里。
 
 ## 参考文件

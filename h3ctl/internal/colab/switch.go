@@ -9,10 +9,9 @@ import (
 	"fmt"
 	"time"
 
-	"h3ctl/internal/cliutil"
-	"h3ctl/internal/config"
-	"h3ctl/internal/logx"
-	"h3ctl/internal/stations"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/cliutil"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/stations"
 )
 
 func CmdSwitch(args []string) error {
@@ -48,7 +47,7 @@ func CmdSwitch(args []string) error {
 	t0 := time.Now()
 
 	// 1) 重传引导(含新 config.json 的 weights_profile)
-	if err := uploadBootstrap(session, config.ProjRoot(), profile); err != nil {
+	if err := uploadBootstrap(session, profile); err != nil {
 		return err
 	}
 	logx.Okf("切换", "引导已更新(weights_profile=%s)", profile)

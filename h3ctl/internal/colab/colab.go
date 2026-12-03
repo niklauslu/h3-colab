@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"h3ctl/internal/config"
-	"h3ctl/internal/logx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/config"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
 )
 
 func colabOut(args ...string) (string, error) {
@@ -114,29 +114,41 @@ func colabUpload(session, local, remote string) error {
 	return nil
 }
 
-// uploadBootstrap: 上传远端运行时引导全家桶(runtime/colab + runtime/workflows)
-func uploadBootstrap(session, proj string, profile string) error {
+// uploadBootstrap: 上传远端运行时引导全家桶(默认读内嵌 runtime, 支持 H3CTL_RUNTIME_DIR 覆盖)
+func uploadBootstrap(session, profile string) error {
 	if _, err := colabExec(session, "import os; os.makedirs('/content/h3/workflows',exist_ok=True); print('ready')"); err != nil {
 		return fmt.Errorf("建目录失败: %s", err)
 	}
 	files := [][2]string{
-		{config.RuntimePath(proj, "colab", "bootstrap_h3.py"), "/content/h3/bootstrap_h3.py"},
-		{config.RuntimePath(proj, "colab", "h3api.py"), "/content/h3/h3api.py"},
-		{config.RuntimePath(proj, "colab", "vsr_engine.py"), "/content/h3/vsr_engine.py"},
+		{"colab/bootstrap_h3.py", "/content/h3/bootstrap_h3.py"},
+		{"colab/h3api.py", "/content/h3/h3api.py"},
+		{"colab/vsr_engine.py", "/content/h3/vsr_engine.py"},
 	}
 	for _, f := range files {
-		if _, err := os.Stat(f[0]); err == nil {
-			if err := colabUpload(session, f[0], f[1]); err != nil {
-				return err
-			}
+		local, cleanup, err := config.MaterializeRuntimeFile(f[0])
+		if err != nil {
+			return err
+		}
+		err = colabUpload(session, local, f[1])
+		cleanup()
+		if err != nil {
+			return err
 		}
 	}
-	// 工作流模板(runtime/workflows/*_api.json)
-	wfDir := config.RuntimePath(proj, "workflows")
-	matches, _ := filepath.Glob(filepath.Join(wfDir, "*_api.json"))
-	for _, wf := range matches {
+	// 工作流模板(workflows/*_api.json)
+	wfs, err := config.ListRuntimeFiles("workflows/*_api.json")
+	if err != nil {
+		return fmt.Errorf("列举工作流模板失败: %w", err)
+	}
+	for _, wf := range wfs {
+		local, cleanup, err := config.MaterializeRuntimeFile(wf)
+		if err != nil {
+			return err
+		}
 		remote := "/content/h3/workflows/" + filepath.Base(wf)
-		if err := colabUpload(session, wf, remote); err != nil {
+		err = colabUpload(session, local, remote)
+		cleanup()
+		if err != nil {
 			return err
 		}
 	}
@@ -149,16 +161,10 @@ func uploadBootstrap(session, proj string, profile string) error {
 	if err := colabUpload(session, tmp.Name(), "/content/h3/config.json"); err != nil {
 		return err
 	}
-	// HF token(可选): 优先 ~/.h3ctl/hf_token.txt, 其次 runtime/colab/hf_token.txt(兼容旧 colab/hf_token.txt)
-	for _, tok := range []string{
-		filepath.Join(config.H3ctlDir(), "hf_token.txt"),
-		config.RuntimePath(proj, "colab", "hf_token.txt"),
-	} {
-		if _, err := os.Stat(tok); err == nil {
-			if err := colabUpload(session, tok, "/content/h3/hf_token.txt"); err != nil {
-				return err
-			}
-			break
+	// HF token(可选, 绝不内嵌): 优先 ~/.h3ctl/hf_token.txt, 其次覆盖/本地目录
+	if tok := config.FindHFToken(); tok != "" {
+		if err := colabUpload(session, tok, "/content/h3/hf_token.txt"); err != nil {
+			return err
 		}
 	}
 	return nil

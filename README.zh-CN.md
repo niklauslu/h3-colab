@@ -23,10 +23,11 @@
 ## 快速开始
 
 ```bash
-# 0) 一次性准备
+# 0) 一次性准备（真·单二进制分发，无需克隆仓库、无需安装 Node.js）
 uv tool install google-colab-cli && export PATH="$HOME/.local/bin:$PATH"
 colab status -s h3                       # 首次触发 OAuth；余额随时 `colab usage`
-brew install go && make install          # 或: cd h3ctl && go build -o /usr/local/bin/h3ctl ./cmd/h3ctl
+go install github.com/niklauslu/h3-colab/h3ctl/cmd/h3ctl@latest
+# 或在本地克隆仓库根目录执行: make install
 
 # 1) 开站（裸 VM + HF 差异增量加载权重）
 h3ctl up h3turbo h3
@@ -44,13 +45,16 @@ h3ctl down h3
 ## 项目结构
 
 ```text
+go.mod     根目录 Go 模块（github.com/niklauslu/h3-colab），原生支持 `go install .../h3ctl/cmd/h3ctl`
 h3ctl/     Go 本地控制端工程（cmd/h3ctl + internal/*，纯 stdlib）
-web/       Web 看板前端工程（Vite + Vue 3 + Tailwind CSS → 静态内嵌进 h3ctl）
-runtime/   h3ctl 运行期读取/上传的远端负载（colab/、kaggle/、workflows/）
+web/       Web 看板前端工程（Vite + Vue 3 + Tailwind CSS → 静态内嵌进 h3ctl/internal/dashboard/dist）
+runtime/   云端 GPU 执行负载（colab/、kaggle/、workflows/）— 经 runtime/embed.go 编译内嵌进 h3ctl
 skills/    开源 Agent 操作 Skill（skills/h3-colab/，Apache-2.0）
 docs/      指南、实测数据、调研方案、设计原型
 samples/   精选实测样片库（视频、生图、Kaggle zimage + LoRA、VSR 超分）
 ```
+
+**为什么本地用 Go、云端用 Python？** 本地控制面（CLI、SSH 隧道、并发轮询、配置与清理、Web 看板）适合用纯 Go 打包成零依赖单二进制；云端 GPU 执行面必须贴近 PyTorch/CUDA、ComfyUI、HuggingFace Hub 与 Kaggle Jupyter Kernel 生态，保留 Python 是最稳妥、易调试的选择。通过 `go:embed`，`web/` 前端静态资源与 `runtime/` Python/JSON 负载（共 ~200 KB）全部编进同一个 `h3ctl` 二进制——**装完即走、脱离仓库任意目录独立运行**；开发者本地调试 `runtime/` 时可设 `H3CTL_RUNTIME_DIR=./runtime` 实时覆盖（敏感凭据绝不内嵌，可选 HF token 放 `~/.h3ctl/hf_token.txt`）。
 
 设计原则：fire-and-poll（exec 只提交/轮询）· HF CDN 直连（不用 Drive/GCS）· ComfyUI 仅绑 `127.0.0.1` 经 SSH 隧道访问 · 机型×档案 gate 硬校验 · 统一可配置产物目录（`~/.h3ctl/outputs`）· VM 销毁只听显式指令。
 

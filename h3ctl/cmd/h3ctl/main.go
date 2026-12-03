@@ -8,16 +8,16 @@ import (
 	"fmt"
 	"os"
 
-	"h3ctl/internal/clean"
-	"h3ctl/internal/colab"
-	"h3ctl/internal/config"
-	"h3ctl/internal/dashboard"
-	"h3ctl/internal/kaggle"
-	"h3ctl/internal/logx"
-	"h3ctl/internal/stations"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/clean"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/colab"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/config"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/dashboard"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/kaggle"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
+	"github.com/niklauslu/h3-colab/h3ctl/internal/stations"
 )
 
-const version = "0.3.0"
+const version = "0.3.1"
 
 const usage = `h3ctl — H3 生产管线控制端 v` + version + `
 

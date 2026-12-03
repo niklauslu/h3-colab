@@ -7,10 +7,11 @@
 
 ```bash
 uv tool install google-colab-cli          # colab CLI（export PATH="$HOME/.local/bin:$PATH"）
-brew install go && make install           # 或: cd h3ctl && go build -o /usr/local/bin/h3ctl ./cmd/h3ctl
+go install github.com/niklauslu/h3-colab/h3ctl/cmd/h3ctl@latest   # 单二进制直装（含内嵌看板与 runtime）
+# 或本地源码构建: make install
 ```
 
-HF token 放 `~/.h3ctl/hf_token.txt` 或 `runtime/colab/hf_token.txt`（gated 权重，绝不入库）。`h3ctl stations` 随时看站点矩阵。
+HF token 放 `~/.h3ctl/hf_token.txt`（绝不入库，也绝不内嵌进二进制）。`h3ctl stations` 随时看站点矩阵。
 
 ## 日常指令 → 实际动作（h3ctl 主路径）
 
