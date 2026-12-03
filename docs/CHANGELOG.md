@@ -7,7 +7,7 @@
 
 # Changelog
 
-## Unreleased
+## [0.3.4] - 2026-12-03
 
 ### Kaggle 视频超分改为 SeedVR2 原生多卡（frame-level 并行）
 
@@ -15,7 +15,7 @@
 - 新参数：`--gpus 1|2`（默认 2，`1` 为单卡基线）、`--temporal-overlap`（0–16，推荐 2–4）、`--chunk-size`、`--prepend-frames`、`--uniform-batch`；`--profile` 收敛为单档 `3b|7b`（多卡由 `--gpus` 控制，不再逗号组合）。
 - `runtime/kaggle/engine/run_seedvr2.py` 透传 `--cuda_device` / `--prepend_frames`；notebook markdown 与 dry-run 日志同步标注原生多卡语义。
 - 文档同步：`docs/CAPABILITIES.md`、`docs/TODO.md`、`docs/data/vsr-benchmark.md`、`docs/research/video-super-resolution.md`、`skills/h3-colab/SKILL.md`。
-- **短样本实测（实验 E，2026-12-03）**：3B GGUF Q4 + `--gpus 2`、25 帧，引擎净 944s / runner 982s / 端到端 17m21s / GPU≈0.21h，产物 1536×896/24fps/25帧/AAC、零 OOM；日志确认两 worker frame-level 并行 + `temporal_overlap=3` 边界混合。样片 `samples/vsr/test_h264_kaggle_t4x2_3b_g2_25f.mp4` 入库。`--gpus 1` 基线三次卡 `QUEUED` 已清理，暂无加速比结论；全片/7B 待做。
+- **短样本实测（实验 E，2026-12-03）**：3B GGUF Q4 + `--gpus 2`、25 帧，引擎净 944s / runner 982s / 端到端 17m21s / GPU≈0.21h，产物 1536×896/24fps/25帧/AAC、零 OOM；日志确认两 worker frame-level 并行 + `temporal_overlap=3` 边界混合。样片 `samples/vsr/test_h264_kaggle_t4x2_3b_g2_25f.mp4` 入库。`--gpus 1` 基线三次卡 `QUEUED` 已清理，暂无加速比结论；全片待做。**7B GGUF Q4 于 12-03 决定不再实测**（3B 已 17m21s/25帧，7B 预计耗时过长），画质结论沿用 Colab L4 7B FP8 实测。
 - **实验 E 分析补充**：逐条核对日志坐实两卡全程参与（近同时领帧 0.2s 差、各自完整四阶段、两份模型副本）；记录负载不均（16/12 帧）+ 权重加载占 68~300s 导致短样本吃不到多卡收益。补 1 秒视频耗时口径（端到端 17m21s / GPU 0.21h，不宜按秒碎片跑）与 Colab L4 同 25 帧量级对比（137s vs 1041s ≈ 7.6×，四变量不可比，差距主要来自 GPU 代差 + FP8 而非多卡）。均为量级参考，不入严格对比表。
 
 ## [0.3.3] - 2026-12-03

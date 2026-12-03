@@ -33,7 +33,7 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 | Colab | 视频超分 | ✅ 主力已定 | `vsr` × **L4**（SeedVR2 3B FP8，124 帧 9m53s / CU≈0.52）；T4 仅兼容兜底 | `h3ctl upscale --input <文件\|目录> --session vsr --resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16` |
 | Kaggle | 生视频 | ✅ | Wan2GP H3 × T4×2，零 CU（45h/周），480p/720p | `h3ctl kaggle gen --name X --prompt-file F.txt …` |
 | Kaggle | 生图 | ✅ | `zimage`（单卡 32s / 双卡 ~25s / LoRA 36–40s）/ `qwen21t` × T4×2，ComfyUI 无头批处理 | `h3ctl kaggle image --profile zimage\|qwen21t [--workers auto\|1\|2] [--lora …] --name X --prompt "…"` |
-| Kaggle | 视频超分 | 🟡 短样本实测通过 | **原生多卡**：SeedVR2 CLI `--cuda_device 0,1` frame-level 并行（`temporal_overlap=3` 边界混合），GGUF Q4 + BlockSwap + VAE tiling，零 CU；3B 25 帧 944s/0.21h 零 OOM，全片/7B/单卡基线待做 | `h3ctl kaggle upscale --input <文件\|目录> --profile 3b\|7b --gpus 2 --resolution 896 --batch-size 9 --temporal-overlap 3` |
+| Kaggle | 视频超分 | 🟡 短样本实测通过（3B；7B 不测） | **原生多卡**：SeedVR2 CLI `--cuda_device 0,1` frame-level 并行（`temporal_overlap=3` 边界混合），GGUF Q4 + BlockSwap + VAE tiling，零 CU；3B 25 帧 944s/0.21h 零 OOM，两卡全程参与已坐实。1s 素材端到端 17m21s，比 Colab L4 同 25 帧慢 7.6×（GPU 代差+FP8 为主，非多卡问题）；不宜按秒切碎片。7B 预计耗时过长已决定不测；单卡基线卡队列未取得 | `h3ctl kaggle upscale --input <文件\|目录> --profile 3b --gpus 2 --resolution 896 --batch-size 9 --temporal-overlap 3` |
 
 路由默认值：t2v → `h3pika` · fl2v → `h3turbo` 4 步 · ref2v → `h3pika` · 生图/中文/编辑 → `qwen21t` × L4（或 Kaggle `zimage` 0 CU）· 超分 → `vsr` × L4 · Kaggle 视频草稿 → T4×2 零 CU。
 
@@ -73,7 +73,12 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 
 **选档规则**：批量/时效优先 → 3B；人脸特写/毛发织物/成片交付 → 7B。两档同为 L4、同分辨率、同 batch/tiling，仅模型与 blocks 不同。
 
-**Kaggle 原生多卡（零 CU，代码就绪待实测）**：不再是“3B 占 GPU0、7B 占 GPU1 两条独立任务”，而是**单任务单进程** `h3ctl kaggle upscale --input X.mp4 --profile 3b --gpus 2`：SeedVR2 CLI `--cuda_device 0,1` 做 frame-level 并行（视频按帧分段、每卡完整模型副本独立跑 encode→upscale→decode、CLI 在边界用 `--temporal-overlap 3` 混合）。多条视频串行；`--gpus 1` 可退化单卡做基线。注意每卡都要放完整 DiT/VAE，VRAM/RAM ≈ 2×，短片（<100 帧）模型加载开销可能抵消并行收益；长视频可加 `--chunk-size` 控内存，片头 artifacts 可加 `--prepend-frames 4`。
+**Kaggle 原生多卡（零 CU，3B 已实测）**：不再是“3B 占 GPU0、7B 占 GPU1 两条独立任务”，而是**单任务单进程** `h3ctl kaggle upscale --input X.mp4 --profile 3b --gpus 2`：SeedVR2 CLI `--cuda_device 0,1` 做 frame-level 并行（视频按帧分段、每卡完整模型副本独立跑 encode→upscale→decode、CLI 在边界用 `--temporal-overlap 3` 混合）。多条视频串行；`--gpus 1` 可退化单卡做基线。
+
+- **两卡全程参与已坐实**（实验 E 日志）：两 worker 近同时领帧（差 0.2s）、各自跑完整四阶段、两份模型副本；GPU0 领 `frames 0-16`、GPU1 领 `frames 13-25`（`13-16` 是 `overlap=3` 重叠区），产出 16+12 帧混合回 25 帧。不是只用一卡，也不是两条独立视频。
+- **性能预期**：25 帧短样本负载不均（16/12，收尾差 31s）+ 权重加载占 `68~300s`，并行收益被加载成本吃掉。**1s 素材端到端 17m21s / GPU 0.21h**，同 25 帧比 Colab L4（137s）慢 **7.6×**——四变量（GPU 代差/精度/卡数/参数）不可严格比，差距主因是 GPU 代差 + FP8 而非多卡；CU 与 GPU 小时不可换算。**Kaggle 线不做按秒碎片化，长片单次才划算**；全片外推 1~1.5h 为非实测估计。
+- 每卡都要放完整 DiT/VAE，VRAM/RAM ≈ 2×；长视频可加 `--chunk-size` 控内存，片头 artifacts 可加 `--prepend-frames 4`。
+- **7B 不测**：用户 12-03 决定 Kaggle 侧 7B GGUF Q4 不再实测（预计耗时过长，3B 已 17m21s/25帧）。Colab L4 的 7B FP8 已实测为画质优选档，Kaggle 侧无 7B 数据即沿用该结论，不另行验证。
 
 `--resolution` 是**短边像素**：768×448 横屏 `1080` 得 1851×1080，`896` 才是 2×（1536×896）。竖屏 1080×1920 需先裁切/补边，不属纯超分，先问用户。
 

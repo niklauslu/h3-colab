@@ -113,7 +113,7 @@
 - **现象**：按 HF 网页下载 `seedvr2_ema_7b_fp8_e4m3fn.safetensors`（numz 仓库，8.24GB），提交后 CLI 退出码 2，argparse 报 `invalid choice`。
 - **根因**：CLI（v2.5.24）的 `--dit_model` 用 `choices=get_available_dit_models()` 做硬校验，7B FP8 的合法名只有 `seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors`（**混合精度 block35 fp16**，8.47GB，来自 `AInVFX/SeedVR2_comfyUI`）。numz 仓库那个纯 fp8 名字不在 choices 里。
 - **修复**：`bootstrap_h3.py` 的 vsr 权重清单改从 AInVFX 拉混合精度版；错误文件已删除。已固化在代码注释「坑㉖」。
-- **教训**：SeedVR2 权重名不能凭 HF 仓库网页直觉猜，必须以 CLI `model_registry.py` 的 registry 为准；Kaggle 侧 7B 同样要用这个混合精度名（待 Kaggle 实测时对齐）。
+- **教训**：SeedVR2 权重名不能凭 HF 仓库网页直觉猜，必须以 CLI `model_registry.py` 的 registry 为准。Kaggle 侧 7B 若未来需要，同样要用这个混合精度名；但 12-03 已决定 Kaggle 侧 7B 不实测（耗时过长），此处仅作备查。
 
 ### 执行口径
 
@@ -172,7 +172,7 @@ h3ctl upscale --input inputs/test_h264.mp4 --session vsr --resolution 896 \
 
 **结论与边界**：
 
-- Kaggle T4×2 跑 SeedVR2 3B GGUF Q4 的**原生多卡链路已端到端跑通**，短样本画质/帧数/音轨均正常；7B GGUF Q4 与 124 帧全片尚未实测。
+- Kaggle T4×2 跑 SeedVR2 3B GGUF Q4 的**原生多卡链路已端到端跑通**，短样本画质/帧数/音轨均正常；124 帧全片尚未实测。**7B GGUF Q4 于 12-03 决定不再实测**（3B 已 17m21s/25帧，7B 预计耗时过长），画质结论沿用 Colab L4 7B FP8 实测，Kaggle 侧不另行验证。
 - **未取得单卡基线**：`--gpus 1` 的 kernel 三次推送均卡在 `QUEUED`（无日志、无 GPU 消耗），已删除清理；因此**不能给出“双卡 vs 单卡”加速比**。与 Colab L4 3B 25 帧 137s 也不可直接比（平台/GPU/量化档均不同，只作量级参考）。
 - **Kaggle 队列坑**：kernel 可能长时间停在 `QUEUED` 且不消耗配额。CLI/REST 无 stop 接口；对**无日志无产物**的探路 kernel，可用 `kaggle kernels delete <slug> -y` 删除并重新 `h3ctl kaggle upscale` 推送——本次重推后立即进入 `RUNNING`。不要用旧 slug 复用等待。
 
@@ -214,4 +214,4 @@ h3ctl upscale --input <视频|目录> --session vsr --resolution 896 \
 - **实验 B（同模型剥 GPU 差）/ 实验 C（同帧画质盲测）：2026-12-03 用户决定取消**。理由：L4 方案已满足生产需要，14.7× 的量级结论足够指导选型，进一步拆解 GPU 单项差异对落地无增量价值。
 - **7B 档已实测（12-03，实验 D）并纳入双档方案**，不再是"未来可选"。
 - 其余非阻塞候选（FlashVSR 对照、A100 档）留作未来可选优化，不影响当前主力方案。FlashVSR 已判定不测：画质不如 SeedVR2，且其 Block-Sparse-Attention 需 `sm_80+`，T4 是 `sm_75` 加速失效，双重劣势。
-- **Kaggle 双 T4 原生多卡短样本已实测（实验 E）**：`h3ctl kaggle upscale --gpus 2` 用 SeedVR2 CLI `--cuda_device 0,1` 做 frame-level 并行，`temporal_overlap=3` 边界混合，25 帧 3B GGUF Q4 端到端跑通、帧数无损、音轨回混、零 OOM。全片/7B 与 `--gpus 1` 单卡基线仍待做（基线 kernel 三次卡 QUEUED 已清理，见实验 E），故暂无双卡加速比结论。权重走 GGUF Q4_K_M，**不是** Colab 的 FP8 混合精度名。
+- **Kaggle 双 T4 原生多卡短样本已实测（实验 E）**：`h3ctl kaggle upscale --gpus 2` 用 SeedVR2 CLI `--cuda_device 0,1` 做 frame-level 并行，`temporal_overlap=3` 边界混合，25 帧 3B GGUF Q4 端到端跑通、帧数无损、音轨回混、零 OOM，两卡全程参与已坐实。1s 素材端到端 17m21s / GPU 0.21h，比 Colab L4 同 25 帧慢 7.6×（GPU 代差+FP8 为主，非多卡），不宜按秒碎片跑。`--gpus 1` 单卡基线三次卡 QUEUED 已清理，故暂无双卡加速比结论；全片仍待做；**7B 已决定不测**（耗时过长）。权重走 GGUF Q4_K_M，**不是** Colab 的 FP8 混合精度名。

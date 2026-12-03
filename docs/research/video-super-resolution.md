@@ -172,4 +172,4 @@ AI 生成视频超分与传统老片修复的核心区别在于：**不能引入
 
 落地：`h3ctl kaggle upscale --gpus 2` 已按此语义改为**单任务单进程** `--cuda_device 0,1`（不再是“3B/7B 各占一卡”两条独立任务），`--gpus 1` 为单卡基线。数据流与可比性约束见 `docs/data/vsr-benchmark.md`。
 
-**实测印证（2026-12-03，实验 E）**：Kaggle T4×2 上 3B GGUF Q4 / 25 帧跑通，日志出现两个 worker 分别输出 16/12 帧并在 `temporal_overlap=3` 边界混合，最终 25 帧；引擎净 944s、GPU≈0.21h、零 OOM。单卡基线 kernel 三次卡 `QUEUED` 未取得，故暂不报加速比。
+**实测印证（2026-12-03，实验 E）**：Kaggle T4×2 上 3B GGUF Q4 / 25 帧跑通，日志出现两个 worker 分别输出 16/12 帧并在 `temporal_overlap=3` 边界混合，最终 25 帧；引擎净 944s、GPU≈0.21h、零 OOM。两卡全程参与（近同时领帧、各自完整四阶段、两份模型副本）已坐实。1s 素材端到端 17m21s，比 Colab L4 同 25 帧（137s）慢 7.6×——四变量（GPU 代差/精度/卡数/参数）不可严格比，差距主因是 GPU 代差 + FP8 而非多卡；Kaggle 线不宜按秒碎片跑。单卡基线 kernel 三次卡 `QUEUED` 未取得，故暂不报加速比。**7B GGUF Q4 于 12-03 决定不再实测**（预计耗时过长），画质结论沿用 Colab L4 7B FP8 实测。

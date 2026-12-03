@@ -1,6 +1,6 @@
 # 能力矩阵（平台 × 能力）
 
-> 最后更新：2026-12-03 · 对应 h3ctl v0.3.3（生图全链路收官：Colab/Kaggle 双端对齐多 `--lora` + `--upscale 2x|4x`/独立超分、Kaggle `qwen21t` T4×2 跨卡常驻 26s/张全能力实测通过；`npx skills` 自包含分发 + 单二进制直装）
+> 最后更新：2026-12-03 · 对应 h3ctl v0.3.4（Kaggle 视频超分改 SeedVR2 原生多卡 frame-level 并行，3B 短样本实测通过、两卡全程参与坐实；7B 不测；v0.3.3 为生图全链路收官：Colab/Kaggle 双端对齐多 `--lora` + `--upscale 2x|4x`/独立超分、Kaggle `qwen21t` T4×2 跨卡常驻 26s/张全能力实测通过；`npx skills` 自包含分发 + 单二进制直装）
 > 单一事实源：本文件 + `h3ctl stations` + 看板 `/api/state.capabilities`。
 
 ## 总览（功能 × 平台）
@@ -9,7 +9,7 @@
 |---|---|---|
 | **生视频** | ✅ `h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` |
 | **生图** | ✅ `qwen21t` × L4 / `zimage` × T4 / `h3image` × A100（**多 `--lora` + `--upscale 2x\|4x` 均已实机通过**）<br>入口 `h3ctl gen --mode t2i\|edit\|iupscale` | ✅ 无头 ComfyUI：**`qwen21t` T4×2 跨卡常驻（t2i 热态 26s/张 ⭐ · 中文/RGBA/单双图编辑全通）** / `zimage`（单卡 32s · 双卡 ~25s · LoRA 36–40s）<br>入口 `h3ctl kaggle image` |
-| **视频超分** | ✅ **主力方案已定**：`vsr` × **L4 双档**（3B FP8 9m53s/CU≈0.52 吞吐主力 · 7B FP8 11m30s/CU≈0.46 画质优选）；T4 仅兼容兜底<br>入口 `h3ctl upscale` | 🟡 **原生多卡短样本实测通过**：SeedVR2 `--cuda_device 0,1` 单任务 frame-level 并行 + `temporal_overlap=3` 边界混合，3B GGUF Q4 25 帧零 OOM；全片/7B/单卡基线待做<br>入口 `h3ctl kaggle upscale` |
+| **视频超分** | ✅ **主力方案已定**：`vsr` × **L4 双档**（3B FP8 9m53s/CU≈0.52 吞吐主力 · 7B FP8 11m30s/CU≈0.46 画质优选）；T4 仅兼容兜底<br>入口 `h3ctl upscale` | 🟡 **原生多卡短样本实测通过**：SeedVR2 `--cuda_device 0,1` 单任务 frame-level 并行 + `temporal_overlap=3` 边界混合，3B GGUF Q4 25 帧零 OOM、两卡全程参与已坐实。1s 素材端到端 17m21s / GPU 0.21h，比 Colab L4 同 25 帧慢 7.6×（GPU 代差+FP8 为主，非多卡）；不宜按秒碎片跑。**7B 预计耗时过长已决定不测**；全片/单卡基线待做<br>入口 `h3ctl kaggle upscale` |
 
 图例：✅ 可用 · 🟡 规划/未评估 · ⛔ 不可用。
 
@@ -70,13 +70,14 @@
 - 看板：`/api/state.capabilities` 中 Kaggle 生图已启 `ready`，支持能力筛选、PNG 静帧预览直出与一键复制命令。
 - 详情与实测数据见 `research/kaggle-image.md`。
 
-### Kaggle · 超分（原生多卡短样本实测通过，全片/基线待做）
+### Kaggle · 超分（原生多卡 3B 短样本实测通过，全片/基线待做；7B 不测）
 
 - T4 `sm_75` 无 BF16/FP8，走 GGUF Q4_K_M + BlockSwap + VAE tiling；Colab T4 已验证可行但不代表 Kaggle notebook 环境可行。
-- **多卡语义**：`h3ctl kaggle upscale --input X.mp4 --profile 3b|7b --gpus 2` 是**同一任务原生双卡**——SeedVR2 CLI 的 `--cuda_device 0,1` 把视频按帧分段，两张卡各加载完整模型副本独立跑 encode→upscale→decode，再由 CLI 在 GPU 边界做 `temporal_overlap`（默认 3 帧，官方推荐 2–4）混合。**不是**“3B 占 GPU0 / 7B 占 GPU1 两条独立视频”，也不是张量/流水线切分。
+- **多卡语义**：`h3ctl kaggle upscale --input X.mp4 --profile 3b --gpus 2` 是**同一任务原生双卡**——SeedVR2 CLI 的 `--cuda_device 0,1` 把视频按帧分段，两张卡各加载完整模型副本独立跑 encode→upscale→decode，再由 CLI 在 GPU 边界做 `temporal_overlap`（默认 3 帧，官方推荐 2–4）混合。**不是**“3B 占 GPU0 / 7B 占 GPU1 两条独立视频”，也不是张量/流水线切分。
 - **实测（2026-12-03，实验 E）**：`inputs/test_h264.mp4` 前 25 帧、3B Q4、`--gpus 2`，引擎净 944s / runner 982s / 端到端 17m21s，GPU 配额约 0.21h，产物 1536×896 / 24fps / 25 帧 / AAC，零 OOM；日志确认两 worker 分别产 16/12 帧并在 3 帧 overlap 边界混合。样片 `samples/vsr/test_h264_kaggle_t4x2_3b_g2_25f.mp4`。
 - 多条视频输入时逐条串行；`--gpus 1` 可退化为单卡基线，但本次基线 kernel 三次卡 `QUEUED` 已清理，**暂无双卡加速比结论**。可选 `--chunk-size`（长视频控内存）、`--prepend-frames 4`（抑制片头 artifacts）、`--uniform-batch`（补齐末批）。
 - 代价：每卡完整模型副本，显存/主机 RAM 约占 2×；重叠边界有冗余帧，短片（<100 帧）加载开销可能抵消收益。Kaggle kernel 卡 `QUEUED` 时可删无产物 kernel 后重推（见 benchmark 实验 E）。
+- **7B 不测（2026-12-03 决定）**：3B 短样本已 17m21s/25帧，7B GGUF Q4 预计耗时过长，**不再实测**。画质结论沿用 Colab L4 7B FP8 实测（画质优选档），Kaggle 侧无 7B 数据，不另行验证。
 
 ## 看板如何对应
 
