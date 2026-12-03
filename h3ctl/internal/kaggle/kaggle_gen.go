@@ -38,7 +38,7 @@ func CmdKaggle(args []string) error {
              --out 目录(默认读 h3ctl config output_dir)  --timeout N(缺省自动估算)  --dry-run
   upscale    视频超分批处理(SeedVR2 GGUF Q4, T4×2 双卡并行): 3B/7B 各占一卡, 自动回混音轨
              --input 视频|目录  --profile 3b|7b|3b,7b  --name N  --resolution 896
-             --batch-size 9  --blocks 0(自动32/36)  --tile-size 512  --out 目录  --timeout N  --dry-run
+             --batch-size 9  --blocks 0(自动32/36)  --tile-size 512  --load-cap N(探路只跑前N帧)  --out 目录  --timeout N  --dry-run
   image      生图批处理(ComfyUI 无头): 支持 zimage(t2i, T4×2 双卡并行) / qwen21t(t2i|edit)
              --profile zimage|qwen21t  --mode t2i|edit  --workers auto|1|2  --name N
              --prompt "..." | --prompt-file F  --width 1024  --height 1024  --seed 42

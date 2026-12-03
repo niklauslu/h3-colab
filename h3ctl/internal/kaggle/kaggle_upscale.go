@@ -36,6 +36,7 @@ type kaggleUpscaleJob struct {
 	BatchSize  int    `json:"batch_size"`
 	Blocks     int    `json:"blocks"`
 	TileSize   int    `json:"tile_size"`
+	LoadCap    int    `json:"load_cap"` // >0 只处理前 N 帧(探路用)
 	Seed       int    `json:"seed"`
 	GPU        int    `json:"gpu"` // 0 | 1
 	Output     string `json:"output"`
@@ -52,6 +53,7 @@ func cmdKaggleUpscale(args []string) error {
 	batchSize := fs.Int("batch-size", 9, "每批帧数, 必须 4n+1")
 	blocks := fs.Int("blocks", 0, "BlockSwap 数(0=按 profile 自动: 3b=32, 7b=36)")
 	tileSize := fs.Int("tile-size", 512, "VAE tile 尺寸(T4 必开 tiling)")
+	loadCap := fs.Int("load-cap", 0, "只处理前 N 帧(探路用, 0=全片)")
 	seed := fs.Int64("seed", 42, "随机种子")
 	outDir := fs.String("out", "", "产物根目录(默认读 h3ctl config output_dir)")
 	timeout := fs.Int("timeout", 0, "kernel 执行上限秒数(0=按帧数自动估算)")
@@ -124,7 +126,7 @@ func cmdKaggleUpscale(args []string) error {
 			jobs = append(jobs, kaggleUpscaleJob{
 				Name: name, Model: p, Input: filepath.Base(ip),
 				Resolution: *resolution, BatchSize: *batchSize, Blocks: b,
-				TileSize: *tileSize, Seed: int(*seed), GPU: pi % 2,
+				TileSize: *tileSize, LoadCap: *loadCap, Seed: int(*seed), GPU: pi % 2,
 				Output: "/kaggle/working/outputs/" + name + ".mp4", Capability: "vsr",
 			})
 		}
@@ -400,6 +402,8 @@ def run_on_gpu(gpu):
                "--name", j["name"], "--dit-model", DIT[j["model"]],
                "--resolution", str(j["resolution"]), "--batch-size", str(j["batch_size"]),
                "--blocks", str(j["blocks"]), "--tile-size", str(j["tile_size"])]
+        if j.get("load_cap", 0) > 0:
+            cmd += ["--load-cap", str(j["load_cap"])]
         env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu),
                    PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
         print(f"🚀 GPU {gpu}: {j['name']} start", flush=True)

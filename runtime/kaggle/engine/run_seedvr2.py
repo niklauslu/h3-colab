@@ -55,6 +55,7 @@ def main():
     ap.add_argument("--tile-size", type=int, default=512)
     ap.add_argument("--tile-overlap", type=int, default=64)
     ap.add_argument("--chunk-size", type=int, default=0)
+    ap.add_argument("--load-cap", type=int, default=0, help="只处理前 N 帧(探路用, 0=全片)")
     ap.add_argument("--temporal-overlap", type=int, default=3)
     ap.add_argument("--uniform-batch", action="store_true")
     ap.add_argument("--skip-audio", action="store_true")
@@ -96,6 +97,8 @@ def main():
         ]
         if a.chunk_size > 0:
             cmd += ["--chunk_size", str(a.chunk_size)]
+        if a.load_cap > 0:
+            cmd += ["--load_cap", str(a.load_cap)]
         if a.uniform_batch:
             cmd += ["--uniform_batch_size"]
         if a.blocks > 0:
