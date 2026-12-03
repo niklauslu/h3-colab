@@ -1,10 +1,10 @@
 # MiniMax H3 Colab/Kaggle 生产管线
 
-![version](https://img.shields.io/badge/version-0.3.0-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![deps](https://img.shields.io/badge/deps-Go%20stdlib%20%2B%20Vite%2FVue%20%2B%20ComfyUI-orange)
-
-**v0.3.0**（2026-12-03）· 变更记录：[docs/CHANGELOG.md](docs/CHANGELOG.md) · English: [README.md](README.md)
+[English](README.md) · [能力矩阵](docs/CAPABILITIES.md) · [样片库](samples/README.md)
 
 一个纯 Go 单二进制（`h3ctl`）驱动全链路：在 **Google Colab** 与 **Kaggle（免费 45h/周 T4×2 配额）** 上将开源 **MiniMax H3** 视频生成、便宜档生图与 **SeedVR2** 视频超分跑成生产线，并内置离线可用的本地实时 Web 看板。
+
+![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![stack](https://img.shields.io/badge/stack-Go%20%2B%20Vite%2FVue%20%2B%20ComfyUI-orange)
 
 | ![实时看板 — Kaggle 批量进度](docs/assets/dashboard-main.png) | ![/history 历史页](docs/assets/dashboard-history.png) |
 |---|---|
@@ -65,7 +65,7 @@ samples/   精选实测样片库（视频、生图、Kaggle zimage + LoRA、VSR 
 | [`skills/README.md`](skills/README.md) | 项目级开源 Agent Skill（`skills/h3-colab/SKILL.md`）复用指南 |
 | [`AGENTS.md`](AGENTS.md) | 面向开发与贡献 Agent 的工程规范 |
 
-📚 完整文档索引（实测数据册、成本模型、踩坑实录、调研报告、版本变更）：**[docs/README.md](docs/README.md)** · 精选样片库：**[samples/README.md](samples/README.md)**。
+📚 完整文档索引（实测数据册、成本模型、踩坑实录、调研报告）：**[docs/README.md](docs/README.md)** · 变更记录：**[docs/CHANGELOG.md](docs/CHANGELOG.md)** · 精选样片库：**[samples/README.md](samples/README.md)**。
 
 ## 开源许可
 

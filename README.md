@@ -1,10 +1,10 @@
 # MiniMax H3 Colab/Kaggle Production Pipeline
 
-![version](https://img.shields.io/badge/version-0.3.0-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![deps](https://img.shields.io/badge/deps-Go%20stdlib%20%2B%20Vite%2FVue%20%2B%20ComfyUI-orange)
-
-**v0.3.0** (2026-12-03) · Changelog: [docs/CHANGELOG.md](docs/CHANGELOG.md) · 中文文档: [README.zh-CN.md](README.zh-CN.md)
+[中文文档](README.zh-CN.md) · [Capabilities](docs/CAPABILITIES.md) · [Samples](samples/README.md)
 
 Turn open-source **MiniMax H3** video generation, budget image generation, and **SeedVR2** video super-resolution into a local-first production line across **Google Colab** and **Kaggle (free weekly T4×2 quota)** — driven by one zero-dependency Go CLI (`h3ctl`) with an embedded web dashboard.
+
+![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![stack](https://img.shields.io/badge/stack-Go%20%2B%20Vite%2FVue%20%2B%20ComfyUI-orange)
 
 | ![Live board — Kaggle batch progress](docs/assets/dashboard-main.png) | ![/history page](docs/assets/dashboard-history.png) |
 |---|---|
@@ -65,7 +65,7 @@ Core principles: fire-and-poll execution · direct HF CDN weights (no Drive/GCS)
 | [`skills/README.md`](skills/README.md) | Reusable Agent Skill (`skills/h3-colab/SKILL.md`) for agent workspaces |
 | [`AGENTS.md`](AGENTS.md) | Engineering & contribution guidelines for coding agents |
 
-📚 Full index (benchmarks, cost analysis, setup pitfalls, VSR & Kaggle research, changelog): **[docs/README.md](docs/README.md)** · Curated outputs: **[samples/README.md](samples/README.md)**.
+📚 Full index (benchmarks, cost analysis, setup pitfalls, research): **[docs/README.md](docs/README.md)** · Changelog: **[docs/CHANGELOG.md](docs/CHANGELOG.md)** · Curated outputs: **[samples/README.md](samples/README.md)**.
 
 ## License
 
