@@ -33,7 +33,7 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 | Colab | 视频超分 | ✅ 主力已定 | `vsr` × **L4**（SeedVR2 3B FP8，124 帧 9m53s / CU≈0.52）；T4 仅兼容兜底 | `h3ctl upscale --input <文件\|目录> --session vsr --resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16` |
 | Kaggle | 生视频 | ✅ | Wan2GP H3 × T4×2，零 CU（45h/周），480p/720p | `h3ctl kaggle gen --name X --prompt-file F.txt …` |
 | Kaggle | 生图 | ✅ | `zimage`（单卡 32s / 双卡 ~25s / LoRA 36–40s）/ `qwen21t` × T4×2，ComfyUI 无头批处理 | `h3ctl kaggle image --profile zimage\|qwen21t [--workers auto\|1\|2] [--lora …] --name X --prompt "…"` |
-| Kaggle | 视频超分 | 🟡 代码就绪待实测 | **原生多卡**：SeedVR2 CLI `--cuda_device 0,1` frame-level 并行（`temporal_overlap=3` 边界混合），GGUF Q4 + BlockSwap + VAE tiling，零 CU | `h3ctl kaggle upscale --input <文件\|目录> --profile 3b\|7b --gpus 2 --resolution 896 --batch-size 9 --temporal-overlap 3` |
+| Kaggle | 视频超分 | 🟡 短样本实测通过 | **原生多卡**：SeedVR2 CLI `--cuda_device 0,1` frame-level 并行（`temporal_overlap=3` 边界混合），GGUF Q4 + BlockSwap + VAE tiling，零 CU；3B 25 帧 944s/0.21h 零 OOM，全片/7B/单卡基线待做 | `h3ctl kaggle upscale --input <文件\|目录> --profile 3b\|7b --gpus 2 --resolution 896 --batch-size 9 --temporal-overlap 3` |
 
 路由默认值：t2v → `h3pika` · fl2v → `h3turbo` 4 步 · ref2v → `h3pika` · 生图/中文/编辑 → `qwen21t` × L4（或 Kaggle `zimage` 0 CU）· 超分 → `vsr` × L4 · Kaggle 视频草稿 → T4×2 零 CU。
 
@@ -84,6 +84,7 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 - `L4/A100 Service Unavailable` 是 Colab 容量问题不是权限；`colab ls` 确认无僵尸后改 T4 或稍后重试（内部有 3 次重试，第 2 次常成功），不要无限重试。
 - `prompt 不能为空` / `seconds 超出范围`：说明走到了生成分支，检查 mode 是否为 `upscale`、外壳是否最新版。
 - `VAE OOM`：优先 `--tiled --tile-size 512 --tile-overlap 64` 并降 `--batch-size`；仍失败降 `--resolution`。
+- **Kaggle kernel 卡 `QUEUED`**：可能长时间无日志且不消耗 GPU 配额；CLI/REST 没有 stop 接口。对**无日志无产物**的探路 kernel 用 `kaggle kernels delete <owner>/<slug> -y` 删除后重新 `h3ctl kaggle upscale` 推送——本次重推后立即 `RUNNING`；不要复用旧 slug（曾卡 3h）。单卡基线曾连续 3 次卡队列，未取得加速比数据。
 - 输出无声：确认源片有音轨且未加 `--no-audio`，用 `ffprobe` 核对。全黑帧：换 `--model seedvr2_ema_3b_fp8_e4m3fn.safetensors` 或把 `--color` 改 `lab`。
 
 ## 关键契约速查

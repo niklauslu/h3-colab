@@ -127,6 +127,30 @@ h3ctl upscale --input inputs/test_h264.mp4 --session vsr --resolution 896 \
 
 > 7B 用 BlockSwap 32（3B 用 16）：7B 模型更大，需更多 offload 才不 OOM；实测 21.66GB free 起步、全程无 OOM。
 
+## Kaggle T4×2 原生多卡短样本实测（2026-12-03，实验 E）
+
+> Kernel：`lucong512/h3vsr-vsr-kaggle-native2-25f-1203-1900-1203-2055` · 已 COMPLETE · 产物 `samples/vsr/test_h264_kaggle_t4x2_3b_g2_25f.mp4`
+
+| 项 | 值 |
+|---|---|
+| 输入 | `inputs/test_h264.mp4`，`--load-cap 25`（25 帧短样本） |
+| 命令 | `h3ctl kaggle upscale --input inputs/test_h264.mp4 --profile 3b --gpus 2 --resolution 896 --batch-size 9 --temporal-overlap 3 --load-cap 25` |
+| 模型/量化 | SeedVR2 3B GGUF Q4_K_M（`cmeka/SeedVR2-GGUF`），BlockSwap 32，VAE tile 512/overlap 64 |
+| 引擎净耗时 | SeedVR2 CLI 自报 **944.30s**（两 worker 并行段） |
+| runner 耗时 | **982.0s**（含音轨回混与 ffprobe） |
+| 端到端 | 推送→完成轮询 **17m21s**，产物拉取另约 12s |
+| GPU 配额 | 8.02h → 8.23h，约 **0.21h（12.6 min）**（队列阶段不计） |
+| 产物 | 1536×896 / 24fps / **25 帧** / H.264 + AAC；2.20 MB；帧数无损、音轨已回混 |
+| 显存 | 两卡各完整模型副本 + BlockSwap 32 + VAE tiling，**零 OOM** |
+
+**原生多卡证据（kernel 日志）**：两个 worker 独立跑四阶段——GPU 侧分别输出 `16 frames (23 computed with 1 padding + 6 overlap removed)` 与 `12 frames (18 computed with 3 padding + 3 overlap removed)`；父进程在 `temporal_overlap=3` 边界混合后得到 25 帧。证明这是 SeedVR2 CLI 的 frame-level 原生并行，不是“两条独立视频各占一卡”。
+
+**结论与边界**：
+
+- Kaggle T4×2 跑 SeedVR2 3B GGUF Q4 的**原生多卡链路已端到端跑通**，短样本画质/帧数/音轨均正常；7B GGUF Q4 与 124 帧全片尚未实测。
+- **未取得单卡基线**：`--gpus 1` 的 kernel 三次推送均卡在 `QUEUED`（无日志、无 GPU 消耗），已删除清理；因此**不能给出“双卡 vs 单卡”加速比**。与 Colab L4 3B 25 帧 137s 也不可直接比（平台/GPU/量化档均不同，只作量级参考）。
+- **Kaggle 队列坑**：kernel 可能长时间停在 `QUEUED` 且不消耗配额。CLI/REST 无 stop 接口；对**无日志无产物**的探路 kernel，可用 `kaggle kernels delete <slug> -y` 删除并重新 `h3ctl kaggle upscale` 推送——本次重推后立即进入 `RUNNING`。不要用旧 slug 复用等待。
+
 ## 本轮修复的三个 bug（L4 验证全程踩到并解决）
 
 1. **`h3ctl loadProfile` 缺 install/daemon**（`h3ctl/layers.go` + `colab/bootstrap_h3.py`）：手工建的会话（非 `h3ctl up`）只跑 weights，不装 SeedVR2 CLI、不拉守护进程 → 权重下载后服务重启死等 20 分钟。修复：load 前补幂等 `install` 阶段 + 新增 `phase_ensure_daemon`。
@@ -165,4 +189,4 @@ h3ctl upscale --input <视频|目录> --session vsr --resolution 896 \
 - **实验 B（同模型剥 GPU 差）/ 实验 C（同帧画质盲测）：2026-12-03 用户决定取消**。理由：L4 方案已满足生产需要，14.7× 的量级结论足够指导选型，进一步拆解 GPU 单项差异对落地无增量价值。
 - **7B 档已实测（12-03，实验 D）并纳入双档方案**，不再是"未来可选"。
 - 其余非阻塞候选（FlashVSR 对照、A100 档）留作未来可选优化，不影响当前主力方案。FlashVSR 已判定不测：画质不如 SeedVR2，且其 Block-Sparse-Attention 需 `sm_80+`，T4 是 `sm_75` 加速失效，双重劣势。
-- **Kaggle 双 T4 实测待做（原生多卡）**：Kaggle 侧 `h3ctl kaggle upscale` 已改为**单任务原生多卡**——SeedVR2 CLI `--cuda_device 0,1` frame-level 并行，同一视频按帧分段给两张 T4，各自完整模型副本独立 encode→upscale→decode，CLI 在边界用 `temporal_overlap=3` 混合；不是“3B 占 GPU0 / 7B 占 GPU1 两条独立视频”。权重走 T4 可跑的 GGUF Q4_K_M（`cmeka/SeedVR2-GGUF`），**不是** Colab 的 FP8 混合精度名。命令：`h3ctl kaggle upscale --input X.mp4 --profile 3b --gpus 2 --resolution 896 --batch-size 9 --temporal-overlap 3`；先跑 `--load-cap 25` 短样本探路，`--gpus 1` 作同输入单卡基线，避免 7B 全片撞 Kaggle kernel 上限。实测数据回写本文件后才升级状态。
+- **Kaggle 双 T4 原生多卡短样本已实测（实验 E）**：`h3ctl kaggle upscale --gpus 2` 用 SeedVR2 CLI `--cuda_device 0,1` 做 frame-level 并行，`temporal_overlap=3` 边界混合，25 帧 3B GGUF Q4 端到端跑通、帧数无损、音轨回混、零 OOM。全片/7B 与 `--gpus 1` 单卡基线仍待做（基线 kernel 三次卡 QUEUED 已清理，见实验 E），故暂无双卡加速比结论。权重走 GGUF Q4_K_M，**不是** Colab 的 FP8 混合精度名。

@@ -55,8 +55,10 @@
 - `kaggle-qwen21t/edit_swordsman_bamboo_1024.png` — 单图指定编辑：灰底三视图白衣剑客 → 夕阳竹林（52.4s，主体保持极佳）
 - `kaggle-qwen21t/compose_cliff_hanfu_768x1344.png` — 双图多参考合成：悬崖古松 `<image1>` + 汉服少女 `<image2>`（96.1s，768×1344 光影自然融合）
 
-## 视频超分·SeedVR2（`h3ctl upscale` · Colab L4 · 3B FP8）
+## 视频超分·SeedVR2（Colab L4 / Kaggle T4×2）
 
 > 完整实测数据与对比方法论见 `docs/data/vsr-benchmark.md`。
 
-- `vsr/test_h264_l4_full_2x.mp4` — **L4 主力档全片 2× 实测样片**（输入 `inputs/test_h264.mp4` 768×448·124帧·5.17s → 输出 **1536×896 / 24fps / 124 帧无损 + AAC 音轨回混**，全链路 589s / 9m53s / CU≈0.52）
+- `vsr/test_h264_l4_full_2x.mp4` — **L4 3B 主力档全片 2× 实测样片**（输入 `inputs/test_h264.mp4` 768×448·124帧·5.17s → 输出 **1536×896 / 24fps / 124 帧无损 + AAC 音轨回混**，全链路 589s / 9m53s / CU≈0.52）
+- `vsr/test_h264_l4_7b_2x.mp4` — **L4 7B 画质优选档同片样片**（1536×896 / 124帧 / AAC，端到端 690s / CU≈0.46，毛发/皮肤/眼镜反光质感可辨提升）
+- `vsr/test_h264_kaggle_t4x2_3b_g2_25f.mp4` — **Kaggle T4×2 原生多卡短样本**（SeedVR2 3B GGUF Q4，`--cuda_device 0,1` frame-level 并行 + `temporal_overlap=3`；25 帧 2× → 1536×896 / 24fps / AAC，引擎 944s，零 OOM）

@@ -171,3 +171,5 @@ AI 生成视频超分与传统老片修复的核心区别在于：**不能引入
 - 片头 artifacts 可用 `--prepend_frames 4`，CLI 在多卡结果拼接后统一移除，只作用于 GPU 0。
 
 落地：`h3ctl kaggle upscale --gpus 2` 已按此语义改为**单任务单进程** `--cuda_device 0,1`（不再是“3B/7B 各占一卡”两条独立任务），`--gpus 1` 为单卡基线。数据流与可比性约束见 `docs/data/vsr-benchmark.md`。
+
+**实测印证（2026-12-03，实验 E）**：Kaggle T4×2 上 3B GGUF Q4 / 25 帧跑通，日志出现两个 worker 分别输出 16/12 帧并在 `temporal_overlap=3` 边界混合，最终 25 帧；引擎净 944s、GPU≈0.21h、零 OOM。单卡基线 kernel 三次卡 `QUEUED` 未取得，故暂不报加速比。
