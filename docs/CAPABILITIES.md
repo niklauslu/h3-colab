@@ -1,13 +1,13 @@
 # 能力矩阵（平台 × 能力）
 
-> 最后更新：2026-12-02 · 对应 h3ctl 未发布版（VSR 线已实现，T4 全片 + L4 短样本 + L4 全片三组 2× 实测通过）
+> 最后更新：2026-12-03 · 对应 h3ctl 未发布版（**L4 × SeedVR2 3B FP8 定为视频超分主力方案**，三组 2× 实测通过；实验 B/C 取消）
 > 单一事实源：本文件 + `h3ctl stations` + 看板 `/api/state.capabilities`。
 
 ## 总览
 
 | 平台 | 生图 | 生视频 | 视频超分 |
 |---|---|---|---|
-| **Colab** | ✅ 已实现<br>`zimage` × T4 / `qwen21t` × L4 / `h3image` × A100<br>入口 `h3ctl gen --mode t2i\|edit` | ✅ 已实现<br>`h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ 已实现 · L4/T4 双档实测<br>`vsr` × L4（生产档 **9m53s/124帧全片**）/ T4（兼容档 2h24min/124帧）<br>入口 `h3ctl upscale` |
+| **Colab** | ✅ 已实现<br>`zimage` × T4 / `qwen21t` × L4 / `h3image` × A100<br>入口 `h3ctl gen --mode t2i\|edit` | ✅ 已实现<br>`h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ **主力方案已定**<br>`vsr` × **L4 FP8（选定主力：9m53s/124帧全片, CU≈0.52）**<br>T4 仅兼容兜底（2h24min）<br>入口 `h3ctl upscale` |
 | **Kaggle** | ✅ 已实现<br>ComfyUI 无头批处理：`zimage`（实测热 **32s/张**）/ `qwen21t`（待冒烟）<br>入口 `h3ctl kaggle image` | ✅ 已实现<br>T4×2 Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` | 🟡 未评估<br>T4 `sm_75` 兼容与配额代价未知 |
 
 图例：✅ 可用 · 🟡 规划/未评估 · ⛔ 不可用。
@@ -26,13 +26,14 @@
 - 命令：`h3ctl up h3pika h3` → `h3ctl gen --mode t2v|fl2v|ref2v …`。
 - 分辨率：384×704 抽卡档 / 768×1344 HD 档，9:16 自动对齐官方帧格点；HD 294 帧 ≈ 0.6 CU。
 
-### Colab · 视频超分（本次新增）
+### Colab · 视频超分（✅ 主力方案已定：L4 × SeedVR2 3B FP8）
 
-- 档案：`vsr` × L4（默认，生产档）/ A100；T4 仅兼容档（GGUF Q4 + BlockSwap + VAE tiling，慢数十倍）。
-- 命令：`h3ctl upscale --input <文件|目录> --session vsr --resolution 896 --tiled --tile-size 512 --blocks 16`；档案已加载过可加 `--skip-load`。
+- **选定方案（2026-12-03 定案）**：`vsr` × **L4 FP8** 为视频超分默认主力；T4 仅兼容兜底（GGUF Q4 + BlockSwap + VAE tiling，慢数十倍）；A100 留作可选更快/7B 档。
+- 命令：`h3ctl upscale --input <文件|目录> --session vsr --resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16`；档案已加载过可加 `--skip-load`。
 - 引擎：`colab/vsr_engine.py` 调 SeedVR2 3B 单步 DiT CLI，ffmpeg 无损回混原音轨，产物落 `outputs/<name>_<时间戳>/`。
 - 契约：`mode=upscale`，不经 ComfyUI `/prompt`；看板可观测。
-- **三组实测（2026-12-02）**：L4 FP8 25 帧短样本 137s（2m17s，CU≈1.15）；**L4 FP8 124 帧全片 589s（9m53s，CU≈0.52，1536×896+124帧+AAC 无损）**；T4 GGUF Q4 124 帧全片 8637s（2h24min，CU≈3.37）。同为 124 帧输入时 L4/T4 ≈ 14.7×（整档方案差，非纯 GPU 差）；对比契约见 `data/vsr-benchmark.md`。L4 不开 tiling 时 VAE decode OOM（19.6/22GiB），需 `--tiled --blocks 16`。
+- **三组实测（2026-12-02）**：L4 FP8 25 帧短样本 137s（2m17s，CU≈1.15）；**L4 FP8 124 帧全片 589s（9m53s，CU≈0.52，1536×896+124帧+AAC 无损）**；T4 GGUF Q4 124 帧全片 8637s（2h24min，CU≈3.37）。同为 124 帧输入时 L4/T4 ≈ 14.7×（整档方案差，非纯 GPU 差）。L4 不开 tiling 时 VAE decode OOM（19.6/22GiB），需 `--tiled --blocks 16`。
+- **实验 B/C 已取消（12-03）**：L4 方案已满足生产需要，无需进一步拆解 GPU 单项差异或做画质盲测。对比契约与结论见 `data/vsr-benchmark.md`。
 - 临时验证脚本 `scripts/vsr_seedvr2_colab.py` **不是用户入口**，仅用于 T4 首轮冒烟。
 
 ### Kaggle · 生视频

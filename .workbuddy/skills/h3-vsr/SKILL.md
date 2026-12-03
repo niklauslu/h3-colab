@@ -36,7 +36,7 @@ agent_created: true
 
 | 机型 | 显存 | 推荐命令增量 | 说明 |
 |---|---|---|---|
-| L4 | 22GB | `--resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16`（3B FP8） | **生产首选，已实测**：124 帧全片 2× 全链路 589s（9m53s，CU≈0.52，帧数无损）；25 帧短样本 137s。**必须开 tiling+BlockSwap**，否则 VAE decode OOM（19.6/22GiB）。勿用短样本外推全片 |
+| L4 | 22GB | `--resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16`（3B FP8） | **✅ 已定案的视频超分主力方案**：124 帧全片 2× 全链路 589s（9m53s，CU≈0.52，帧数无损）；25 帧短样本 137s。**必须开 tiling+BlockSwap**，否则 VAE decode OOM（19.6/22GiB）。勿用短样本外推全片 |
 | A100 | 40GB | `--machine A100` | 更快但 CU 更贵；可后续加 7B 档 |
 | T4 | 15GB | `--machine T4 --tiled --blocks 16 --batch-size 5 --tile-size 512 --chunk-size 25 --model seedvr2_ema_3b-Q4_K_M.gguf --resolution 896` | 仅兼容验证：124 帧 2× 耗时 8637s（≈2h24min，0.014fps） |
 

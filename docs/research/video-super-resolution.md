@@ -1,8 +1,8 @@
 # 视频超分（VSR）技术调研与落地方案
 
-> 立项日期：2026-12-01 · 状态：调研完成；**T4 2× 全片实测通过 + `h3ctl upscale` 已落地**（2026-12-02），L4/A100 生产档后续验收  
+> 立项日期：2026-12-01 · 状态：**已收敛定案（2026-12-03）——Colab L4 × SeedVR2 3B FP8 定为视频超分主力方案**（124 帧全片 9m53s / CU≈0.52 / 帧数无损）；T4 仅兼容兜底。  
 > 适用范围：`h3-colab` 短剧视频生产管线（Kaggle T4×2 / Colab L4·A100 / 本机 Apple M4 32GB）  
-> 实测数据见 [`../data/vsr-benchmark.md`](../data/vsr-benchmark.md)（124 帧 / 1536×896 / 8637s / CU≈3.37，T4 GGUF Q4）。
+> 实测数据见 [`../data/vsr-benchmark.md`](../data/vsr-benchmark.md)（T4 8637s / L4 全片 589s / 同输入 14.7×，含对比契约与选型结论）。
 
 ---
 

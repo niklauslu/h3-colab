@@ -36,7 +36,8 @@
   - T4 兼容档：124 帧全片 2× 跑通（GGUF Q4 + BlockSwap16 + 512 tile），1536×896/24fps/124帧 + AAC 回混，8637s（2h24min），CU≈3.37。
   - L4 生产档：25 帧短样本 FP8 跑通（batch9 + 512 tile + BlockSwap16），1536×896/24fps/21帧 + AAC 回混，137s（2m17s），CU≈1.15。不开 tiling 时 VAE decode OOM（19.6/22GiB）。
   - **实验 A · L4 全片**：124 帧全片 FP8 跑通（同 T4 输入文件），1536×896/24fps/**124帧无损** + AAC 回混，589s（9m53s），CU≈0.52。同为 124 帧时 L4/T4 ≈ **14.7×**（整档方案差，非纯 GPU 差）。
-  - 新增「对比方法论/可比性契约」：同输入才比总耗时、归一化只作量级参考、画质必须同帧盲测；定义实验 A（全片耗时✅）/B（同模型剥 GPU 差）/C（同帧画质盲测）。数据见 `docs/data/vsr-benchmark.md`；结论：L4 可作生产档，T4 仅兼容验证。
+  - 新增「对比方法论/可比性契约」：同输入才比总耗时、归一化只作量级参考、画质必须同帧盲测；定义实验 A（全片耗时✅）/B（同模型剥 GPU 差）/C（同帧画质盲测）。数据见 `docs/data/vsr-benchmark.md`。
+- **定案（2026-12-03）**：**Colab L4 × SeedVR2 3B FP8 定为视频超分主力方案**（124 帧全片 9m53s / CU≈0.52 / 帧数无损，必带 `--tiled --blocks 16`）；T4 仅兼容兜底。**实验 B/C 取消**——L4 已满足生产需要，14.7× 量级结论足够指导选型，无需拆解 GPU 单项差异或做画质盲测。CAPABILITIES / TODO / 中英 README / research / skill / benchmark 全部同步定案口径。
 - **修复（L4 验证全程踩到）**：① `h3ctl loadProfile` 手工会话缺 install/daemon → 补幂等 install 阶段 + `phase_ensure_daemon`（`layers.go`/`bootstrap_h3.py`）；② `h3api.py` 的 `log=open(...)` 覆盖全局 `log()` → `/generate` EOF，改名 `logf`；③ `vsr_engine.py` 的 `run_logged()` 引用裸 `workdir` → NameError 假死，改为传参。新增 `h3ctl upscale --skip-load`（档案已就绪时跳过加载，避免隧道空闲断链）。
 
 ## [0.2.1] - 2026-12-02
