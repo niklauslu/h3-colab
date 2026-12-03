@@ -46,6 +46,15 @@
   - `kaggle-zimage/lora_base_seed42_1024.png` → `kaggle-zimage/lora_pixel_085_seed42_1024.png` — 同 seed=42 对比：无 LoRA 写实原图（100.2s 冷态）vs 挂载像素风 LoRA @ 0.85（**40.0s**）
   - `kaggle-zimage/lora_pixel_10_768x1344.png` — 9:16 竖屏像素风 LoRA @ 1.0（热态 **36.1s ⭐**）
 
+## Kaggle 生图线·Qwen-Image-2.1-Turbo（`h3ctl kaggle image --profile qwen21t` · T4×2 跨卡常驻 · 0 CU）
+
+> Kernel：`h3img-qwen21t-smoke4-1203-1407`（`ComfyUI-MultiGPU`：GPU0 常驻 7.26 GB DiT，GPU1 常驻 9.35 GB TE + 0.68 GB VAE，0 offload，peak RAM 25.3 GB，全程 0.13h）。
+
+- `kaggle-qwen21t/t2i_poster_cn_1024.png` — 中文电影海报「雪夜归人」+ H3 STUDIO · 2026（冷态首载 70.1s，中文零错字 ⭐）
+- `kaggle-qwen21t/t2i_rgba_teacup_1024.png` — 原生透明 RGBA 青花瓷茶杯（热态 **26.0s ⭐**，~138 张/h，实测 74.4% 真 Alpha 透明区）
+- `kaggle-qwen21t/edit_swordsman_bamboo_1024.png` — 单图指定编辑：灰底三视图白衣剑客 → 夕阳竹林（52.4s，主体保持极佳）
+- `kaggle-qwen21t/compose_cliff_hanfu_768x1344.png` — 双图多参考合成：悬崖古松 `<image1>` + 汉服少女 `<image2>`（96.1s，768×1344 光影自然融合）
+
 ## 视频超分·SeedVR2（`h3ctl upscale` · Colab L4 · 3B FP8）
 
 > 完整实测数据与对比方法论见 `docs/data/vsr-benchmark.md`。

@@ -90,7 +90,11 @@ h3ctl kaggle image --profile zimage --jobs runtime/kaggle/jobs.image.example.jso
   - **视觉验收**：同 seed=42 下原图呈电影写实古装，挂载 LoRA 后完整转为 16-bit 像素风，风格迁移 100% 生效；热态叠加 LoRA 仅比纯基模（32.0s）多 ~4–8s。
   - **精选样图归档**：三轮实测代表样图已收归 [`samples/kaggle-zimage/`](../../samples/kaggle-zimage/)（索引见 [`samples/README.md`](../../samples/README.md)）。
 
+- **`qwen21t` T4×2 跨卡全常驻实测（2026-12-03 · `lucong512/h3img-qwen21t-smoke4-1203-1407` · 4 场景）**：
+  - **跨卡拆分机制**：`qwen21t` INT8 权重总计 **17.29 GB**（DiT 7.26 GB + Qwen3-VL-8B TE 9.35 GB + VAE 0.68 GB）。Cell 1 自动浅克隆 `pollockjj/ComfyUI-MultiGPU`（~1s），Cell 2 检测到双卡时以 `CUDA_VISIBLE_DEVICES=0,1` 启动单实例，动态将 `UNETLoader → cuda:0`、`CLIPLoader + VAELoader → cuda:1`，实现 **GPU 0（7.26 GB）+ GPU 1（10.03 GB）双卡全常驻零 offload**。
+  - **实测数据**：冷启动 213s（含 17.29 GB 下载 145s），实跑 472s（7m52s），GPU 配额 `7.52h → 7.65h` = **0.13h（0 CU）**，**4/4 全过**，**peak RAM 25.3 GB / 30 GB**。
+  - **四场景耗时与验收**：中文海报 `qwen_t2i_poster`（冷态 **70.1s**，零错字）、原生透明 `qwen_t2i_rgba`（热态 **26.0s ⭐ / ~138 张/h**，实测 `74.4%` 真 RGBA Alpha）、单图换景 `qwen_edit_scene`（**52.4s**）、双图多参考合成 `qwen_ref_compose`（**96.1s**，768×1344）。样图归档 [`samples/kaggle-qwen21t/`](../../samples/kaggle-qwen21t/)。
+
 ## 5. 后续步骤
 
-1. **`qwen21t` × T4 实机冒烟**：测 t2i 与 edit（多参考/中文文字/RGBA）在 Kaggle T4 15GB 显存下的真实耗时与质量。
-2. **短剧生产接入**：EP02+ 设定板 / 分镜首帧批量出图（支持挂载自有角色 LoRA）。
+1. **短剧生产接入**：EP02+ 设定板 / 分镜首帧批量出图（`zimage` LoRA 批量 + `qwen21t` 中文海报/多参考合成/透明素材 + `--upscale 2x` 高清交付）。

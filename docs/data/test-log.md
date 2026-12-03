@@ -293,3 +293,20 @@ ref2v 参考开销墙（~84s 固定成本）对 turbo LoRA 同样成立，lcm �
 | 2 | `colab_lora_up2x`（`--mode t2i --lora ...@0.85 --upscale 2x`） | 1024×1024 → **2048×2048** | **2m28s** | 3.61 MB | LoRA + 超分模型双缓存命中，一次直出 2K 像素风成图 ✓ |
 
 > **会话下站总 CU（`h3ctl down zimg`）**：`107.09 → 106.25` = **0.84 CU**（含完整冷启动 + Stage 5 3 张图 + 热更新 + Stage 6 2 张 2K 超分，共约 41 min T4）。代表 2K 样图已归档至 [`samples/zimage/`](../../samples/zimage/)（见 [`samples/README.md`](../../samples/README.md)）。
+
+---
+
+## Kaggle `qwen21t` T4×2 跨卡常驻全能力实测（2026-12-03 · 4 场景 · `ComfyUI-MultiGPU`）
+
+> Kernel：`lucong512/h3img-qwen21t-smoke4-1203-1407` · 权重总计 **17.29 GB**（DiT 7.26 GB + Qwen3-VL-8B TE 9.35 GB + VAE 0.68 GB）
+> 双卡拆分：`ComfyUI-MultiGPU` 自动路由（**GPU 0 常驻 7.26 GB DiT / GPU 1 常驻 10.03 GB TE+VAE，零 offload**）
+> 冷启动：213s（ComfyUI+MultiGPU 3s + 依赖 25s + 17.29 GB 权重 145s + 启动 40s）· 实跑：472s（7m52s）· GPU 配额：`7.52h → 7.65h` = **0.13h（0 CU）** · **peak RAM：25.3 GB / 30 GB**
+
+| run | 任务 | 模式/尺寸 | 耗时 | 产物大小 | 备注 |
+|---|---|---|---|---|---|
+| 1 | `qwen_t2i_poster` | t2i · 1024×1024 | 70.11s | 1.26 MB | 冷态首载；中文电影海报「雪夜归人」+ H3 STUDIO · 2026 零错字 ✓ |
+| 2 | `qwen_t2i_rgba` | t2i · 1024×1024 | **26.04s ⭐** | 414 KB | 热态；青花瓷茶杯，**真 RGBA（74.4% 透明区，alpha 0–255）** ✓ |
+| 3 | `qwen_edit_scene` | edit(1 ref) · 1024×1024 | **52.35s** | 1.55 MB | 灰底白衣剑客三视图 → 夕阳竹林背景，人物主体完美保持 ✓ |
+| 4 | `qwen_ref_compose` | edit(2 refs) · 768×1344 | **96.12s** | 1.62 MB | `<image1>` 悬崖古松日落 + `<image2>` 汉服少女无缝融合 ✓ |
+
+**结论**：`ComfyUI-MultiGPU` 跨卡全常驻让 Kaggle T4×2 的 `qwen21t` 彻底摆脱单卡 15GB 显存瓶颈，**热态 t2i 仅 26.0s/张（~138 张/h，比 `zimage` 单卡 32.0s 还快，直逼 Colab L4 的 21s，且 0 CU）**，中文渲染/原生透明/单双图编辑四大场景全优。4 张样图已归档至 [`samples/kaggle-qwen21t/`](../../samples/kaggle-qwen21t/)。

@@ -58,7 +58,7 @@
 | 4 | Kaggle `image + LoRA` 支持 | **已落地并实测通过**（`h3img-zimage-lora-smoke-1203-0906`，3/3，0.10h，peak RAM 22.6GB）：`LoraLoaderModelOnly` 动态串联（通吃 `zimage`/`qwen21t`），支持 `hf:`/`ds:`/`https://`/本地自动打包 Dataset，热态加 LoRA **36.1–40.0s/张** | `[x]` |
 | 5 | **Colab 生图对齐 LoRA** | **已落地并实机通过**（2026-12-03，`zimage` × Colab T4，3/3，总耗 0.30 CU）：`h3ctl gen --mode t2i\|edit` 支持可重复 `--lora`（`hf:` / `https://` / 本地 `.safetensors` 按 SHA1 哈希去重流式上传 / 远端文件名），`runtime/colab/h3api.py` 补齐 `/lora_exists`、流式 `/upload?kind=lora` 与 `LoraLoaderModelOnly` 动态串联；162.2 MB 下载 3s、二次提交命中缓存零下载，与 Kaggle 同参产出像素级一致 | `[x]` |
 | 6 | **生图超分（Image Upscale，双平台）** | **快速主力档已双平台落地并完成 Colab T4 实机通过**（2026-12-03，`Kim2091/UltraSharp` `4x-UltraSharp.safetensors` ~67MB，ComfyUI 原生 `UpscaleModelLoader` + `ImageUpscaleWithModel` + 2× Lanczos 下采样）：<br>① Colab：`h3ctl gen --mode t2i\|edit --upscale 2x\|4x`（内联）与 `--mode iupscale --ref 图=image --upscale 2x\|4x`（独立）；实测 1024→2048 独立超分 **28s**、生图+LoRA+2× 内联 **2m28s**；<br>② Kaggle：`h3ctl kaggle image --upscale 2x\|4x` 与 `--mode upscale`（自动跳过 20GB 主模型，单测与 `--dry-run` 已过）；<br>③ 精修档（SeedVR2 单帧/分块重绘）按需后续补充 | `[x]` |
-| 7 | Kaggle `qwen21t` T4 实机冒烟 | 实测 `qwen21t` t2i + edit（多参考/中文文字/RGBA）在 T4 15GB 下的显存流送耗时与画质 | `[ ]` |
+| 7 | Kaggle `qwen21t` T4×2 全能力实机冒烟 | **已落地并实机通过**（2026-12-03，`h3img-qwen21t-smoke4-1203-1407`，4/4，7m52s，0.13h，peak RAM 25.3GB）：`ComfyUI-MultiGPU` 跨卡全常驻（GPU0 7.26GB DiT / GPU1 10.03GB TE+VAE，零 offload），实测中文海报 70.1s（冷）、**透明 RGBA 26.0s（热 ⭐，~138 张/h，74.4% 真 Alpha）**、单图换景 52.4s、双图多参考合成 96.1s；样图归档 `samples/kaggle-qwen21t/` | `[x]` |
 | 8 | 短剧生产接入 | 接入 EP02+ 设定板/分镜首帧批量出图（角色 LoRA + 超分交付） | `[ ]` |
 
 ---

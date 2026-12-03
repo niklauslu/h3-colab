@@ -8,7 +8,7 @@
 | 功能 | Google Colab | Kaggle T4×2（0 CU · 45h/周） |
 |---|---|---|
 | **生视频** | ✅ `h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` |
-| **生图** | ✅ `qwen21t` × L4 / `zimage` × T4 / `h3image` × A100（**多 `--lora` + `--upscale 2x\|4x` 均已实机通过**）<br>入口 `h3ctl gen --mode t2i\|edit\|iupscale` | ✅ 无头 ComfyUI：`zimage`（单卡 **32s/张** · 双卡 **~25s/张** · **LoRA 36–40s/张** · **支持 `--upscale 2x\|4x`**）/ `qwen21t`（待冒烟）<br>入口 `h3ctl kaggle image` |
+| **生图** | ✅ `qwen21t` × L4 / `zimage` × T4 / `h3image` × A100（**多 `--lora` + `--upscale 2x\|4x` 均已实机通过**）<br>入口 `h3ctl gen --mode t2i\|edit\|iupscale` | ✅ 无头 ComfyUI：**`qwen21t` T4×2 跨卡常驻（t2i 热态 26s/张 ⭐ · 中文/RGBA/单双图编辑全通）** / `zimage`（单卡 32s · 双卡 ~25s · LoRA 36–40s）<br>入口 `h3ctl kaggle image` |
 | **视频超分** | ✅ **主力方案已定**：`vsr` × **L4 双档**（3B FP8 9m53s/CU≈0.52 吞吐主力 · 7B FP8 11m30s/CU≈0.46 画质优选）；T4 仅兼容兜底<br>入口 `h3ctl upscale` | 🟡 未评估<br>Kaggle 3B/7B 代码已就位待实测 |
 
 图例：✅ 可用 · 🟡 规划/未评估 · ⛔ 不可用。
@@ -65,7 +65,7 @@
 ### Kaggle · 生图（`zimage` 实机已验证，0 CU）
 
 - 栈：ComfyUI 无头批处理（本地 `127.0.0.1:8188/8189`，装在 `/kaggle/tmp/ComfyUI`），由 Go `h3ctl kaggle image` 组装 notebook 并推送/轮询/拉产物/自动补做。
-- 档案：`zimage`（`Comfy-Org/z_image_turbo`，t2i，**实测冷启动 2m44s，单卡热态 32.0s/张 ≈ 112 张/h；T4×2 双卡并行有效 ~25s/张 ≈ 144 张/h，peak RAM 27.1GB，`--workers auto` 在 N ≥ 8 时自动启双卡；已支持单/多 LoRA 叠加，热态 36.1–40.0s/张，peak RAM 22.6GB**）与 `qwen21t`（`Comfy-Org/Qwen-Image-2.1` INT8，t2i + edit 多参考，待实机冒烟），直接复用仓库 `runtime/workflows/*_api.json`。
+- 档案：`zimage`（`Comfy-Org/z_image_turbo`，t2i，**实测冷启动 2m44s，单卡热态 32.0s/张 ≈ 112 张/h；T4×2 双卡并行有效 ~25s/张 ≈ 144 张/h，peak RAM 27.1GB，`--workers auto` 在 N ≥ 8 时自动启双卡；已支持单/多 LoRA 叠加，热态 36.1–40.0s/张，peak RAM 22.6GB**）与 **`qwen21t`（`Comfy-Org/Qwen-Image-2.1` INT8，17.29 GB，T4×2 经 `ComfyUI-MultiGPU` 跨卡全常驻，零 offload，实测 t2i 热态 26.0s/张 ≈ 138 张/h、单图编辑 52.4s、双图多参考合成 96.1s、原生 RGBA 透明图 74.4% Alpha，peak RAM 25.3GB，0 CU）**，直接复用仓库 `runtime/workflows/*_api.json` 并支持 `--upscale 2x|4x` 与 `--mode upscale`。
 - 命令：`h3ctl kaggle image --profile zimage|qwen21t [--workers auto|1|2] [--lora hf:...|ds:...|url|/local.safetensors[@0.8]] --name X --prompt "..."` 或 `--jobs runtime/kaggle/jobs.image.example.json`。
 - 看板：`/api/state.capabilities` 中 Kaggle 生图已启 `ready`，支持能力筛选、PNG 静帧预览直出与一键复制命令。
 - 详情与实测数据见 `research/kaggle-image.md`。

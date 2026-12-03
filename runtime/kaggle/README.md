@@ -1,7 +1,8 @@
 # Kaggle T4×2 · H3 批处理线（视频 + 生图）
 
-> **生图线（2026-12-03 · `zimage` 单/双卡 + LoRA 实机通过）**：统一走 Go 入口 `h3ctl kaggle image --profile zimage|qwen21t [--workers auto|1|2] [--lora ...]`（ComfyUI 无头批处理，支持 t2i/edit、多 LoRA 叠加与 Web Dashboard 静帧预览）。
-> `zimage` 实测：冷启动 2m44s，单卡热态 **32.0s/张（~112 张/h）**，T4×2 双卡并行有效 **~25s/张（~144 张/h，1.28×，peak RAM 27.1GB）**，`--workers auto` 在 N ≥ 8 时自动双卡；LoRA（支持 `hf:`/`ds:`/`https://`/本地自动打包）热态 **36.1–40.0s/张（peak RAM 22.6GB，0 CU）**。批量示例见 `jobs.image.example.json`，精选样图见 [`samples/kaggle-zimage/`](../../samples/kaggle-zimage/)，完整方案与数据见 [`docs/research/kaggle-image.md`](../../docs/research/kaggle-image.md)。
+> **生图线（2026-12-03 · `zimage` + `qwen21t` 双档案全通）**：统一走 Go 入口 `h3ctl kaggle image --profile zimage|qwen21t [--workers auto|1|2] [--lora ...] [--upscale 2x|4x]`（ComfyUI 无头批处理，支持 t2i/edit/upscale、多 LoRA 叠加与 Web Dashboard 静帧预览）。
+> - **`qwen21t`（T4×2 跨卡常驻）**：经 `ComfyUI-MultiGPU` 将 DiT(7.26GB)→GPU0、TE+VAE(10.03GB)→GPU1 全常驻零 offload；实测 **t2i 热态 26.0s/张（~138 张/h，原生透明 RGBA 74.4% Alpha，中文海报零错字）**、单图编辑 52.4s、双图多参考合成 96.1s（peak RAM 25.3GB，0 CU）；样图见 [`samples/kaggle-qwen21t/`](../../samples/kaggle-qwen21t/)。
+> - **`zimage`**：冷启动 2m44s，单卡热态 **32.0s/张（~112 张/h）**，T4×2 双卡并行有效 **~25s/张（~144 张/h，1.28×，peak RAM 27.1GB）**，`--workers auto` 在 N ≥ 8 时自动双卡；LoRA 热态 **36.1–40.0s/张（peak RAM 22.6GB，0 CU）**；样图见 [`samples/kaggle-zimage/`](../../samples/kaggle-zimage/)。完整方案与数据见 [`docs/research/kaggle-image.md`](../../docs/research/kaggle-image.md)。
 > 下方主体是已交付的视频线文档。
 
 ---

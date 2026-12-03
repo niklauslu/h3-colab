@@ -1035,6 +1035,11 @@ t0 = time.time()
 if not os.path.isdir(os.path.join(CUI_DIR, ".git")):
     print("📥 Cloning ComfyUI…", flush=True)
     subprocess.run(["git", "clone", "-q", "--depth", "1", "https://github.com/comfyanonymous/ComfyUI.git", CUI_DIR], check=True)
+if PROFILE == "qwen21t":
+    mgpu_dir = os.path.join(CUI_DIR, "custom_nodes", "ComfyUI-MultiGPU")
+    if not os.path.isdir(mgpu_dir):
+        print("📥 Cloning ComfyUI-MultiGPU (T4x2 VRAM split for qwen21t)…", flush=True)
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "https://github.com/pollockjj/ComfyUI-MultiGPU.git", mgpu_dir], check=True)
 print(f"✅ ComfyUI ready at {CUI_DIR} ({time.time() - t0:.0f}s)", flush=True)
 
 # 2) Install ComfyUI deps without overwriting Kaggle's CUDA PyTorch
@@ -1207,7 +1212,14 @@ def _detect_gpus():
     except Exception:
         return 1
 
-NUM_WORKERS = max(1, min(REQ_WORKERS, _detect_gpus(), len(JOBS)))
+DETECTED_GPUS = _detect_gpus()
+NUM_WORKERS = max(1, min(REQ_WORKERS, DETECTED_GPUS, len(JOBS)))
+SPLIT_MULTI_GPU = (
+    PROFILE == "qwen21t"
+    and NUM_WORKERS == 1
+    and DETECTED_GPUS >= 2
+    and os.path.isdir(os.path.join(CUI_DIR, "custom_nodes", "ComfyUI-MultiGPU"))
+)
 
 # ---- 串行节流 Dataset 外推(防双卡并发写 version 触发 409/限流) ----
 _PUSH_EVT = threading.Event()
@@ -1370,6 +1382,17 @@ def _build_workflow(job, idx):
                 wf.pop("6", None)
                 wf["5"]["inputs"].pop("images.image_2", None)
 
+        if SPLIT_MULTI_GPU:
+            if "1" in wf and wf["1"].get("class_type") == "UNETLoader":
+                wf["1"]["class_type"] = "UNETLoaderMultiGPU"
+                wf["1"]["inputs"]["device"] = "cuda:0"
+            if "2" in wf and wf["2"].get("class_type") == "CLIPLoader":
+                wf["2"]["class_type"] = "CLIPLoaderMultiGPU"
+                wf["2"]["inputs"]["device"] = "cuda:1"
+            if "3" in wf and wf["3"].get("class_type") == "VAELoader":
+                wf["3"]["class_type"] = "VAELoaderMultiGPU"
+                wf["3"]["inputs"]["device"] = "cuda:1"
+
         loras = job.get("loras") or []
         if loras:
             prev_ref = ["1", 0]
@@ -1435,14 +1458,18 @@ def _run_prompt(base_url, wf, out_dir):
 
 # 启动 NUM_WORKERS 个独立 ComfyUI 实例(端口 8188, 8189…)
 procs = []
-print(f"🚀 Starting {NUM_WORKERS} headless ComfyUI worker(s) (ports 8188..{8187 + NUM_WORKERS})…", flush=True)
+if SPLIT_MULTI_GPU:
+    print("🚀 Starting 1 headless ComfyUI with T4x2 MultiGPU split (DiT->cuda:0, CLIP+VAE->cuda:1)…", flush=True)
+else:
+    print(f"🚀 Starting {NUM_WORKERS} headless ComfyUI worker(s) (ports 8188..{8187 + NUM_WORKERS})…", flush=True)
 for w in range(NUM_WORKERS):
     port = 8188 + w
     cui_out = os.path.join(BASE_TMP, f"comfy_out_{w}")
     os.makedirs(cui_out, exist_ok=True)
     log_path = os.path.join(BASE_TMP, f"comfyui_gpu{w}.log")
     log_fh = open(log_path, "w", encoding="utf-8")
-    env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(w), PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
+    vis_dev = "0,1" if SPLIT_MULTI_GPU else str(w)
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES=vis_dev, PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
     p = subprocess.Popen(
         [sys.executable, "-u", "main.py", "--listen", "127.0.0.1", "--port", str(port),
          "--disable-auto-launch", "--dont-print-server", "--output-directory", cui_out],
