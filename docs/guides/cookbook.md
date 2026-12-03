@@ -2,7 +2,7 @@
 
 > `h3ctl gen` 全场景命令参考（人类视角的完整目录）。当前契约的唯一事实源是外壳 `runtime/colab/h3api.py` TEMPLATES；
 > agent 日常一句话指令模板见 [`agent-manual.md`](agent-manual.md)；Kaggle 线详见 [`../../runtime/kaggle/README.md`](../../runtime/kaggle/README.md)。
-> 最后更新：2026-12-03 · 对应 h3ctl v0.4.0
+> 最后更新：2026-12-03 · 对应 h3ctl v0.3.0
 
 ## 视频超分（VSR · h3ctl upscale）
 

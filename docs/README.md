@@ -22,11 +22,13 @@
 - `research/kaggle-image.md` — **Kaggle 生图线技术方案**（Go `h3ctl kaggle image` + ComfyUI 无头批处理，覆盖 `zimage` / `qwen21t` 与 Web Dashboard）
 
 ## prototypes/ & assets/ — 原型与图片素材
-- `prototypes/h3-dashboard.html` — `h3ctl dashboard` 设计原型与样式 token 基准（生产版嵌入在 `h3ctl/internal/dashboard/dashboard.html`）
+- `prototypes/h3-dashboard.html` — `h3ctl dashboard` 设计原型与样式 token 基准（生产前端源码在 `web/`，构建产物嵌入 `h3ctl/internal/dashboard/dist/`）
 - `assets/dashboard-main.png` / `assets/dashboard-history.png` — `h3ctl dashboard` 看板截图（根 README 嵌图用）
 
 ## 仓库核心目录（非 docs/）
+- `../AGENTS.md` — 面向开发与贡献 Agent 的项目工程规范
 - `../h3ctl/` — Go 控制端工程（`cmd/h3ctl` + `internal/{logx,cliutil,jsonx,config,clean,stations,boardstate,colab,kaggle,dashboard}`）
+- `../web/` — 看板前端工程（Vite + Vue 3 + TypeScript + Tailwind CSS → 构建静态文件至 `h3ctl/internal/dashboard/dist/`）
 - `../runtime/` — 远端运行时负载（`colab/`、`kaggle/`、`workflows/`），由 `h3ctl` 运行期读取/上传
 - `../skills/README.md` & `../skills/h3-colab/SKILL.md` — **唯一开源 Agent Skill**（实体位于 `skills/h3-colab/`，`.workbuddy/skills/h3-colab` 为本地软链）
 - `../samples/README.md` — 精选实测样片库（含 `kaggle-zimage/` 与 `vsr/`）
@@ -34,7 +36,7 @@
 
 ## 路线与变更
 - `TODO.md` — 待办路线图（视频超分线 / Kaggle 生图线 / 视频线遗留）
-- `CHANGELOG.md` — 版本变更（0.1.1 = v0.3/v0.4 开发线合入；0.1.2 = 生图便宜档 zimage/qwen21t 复活；0.2.1 = 看板历史页；0.3.0 = VSR 超分主力 + Kaggle 生图双卡/LoRA + 统一产物目录 config/clean；0.4.0 = `h3ctl` 工程化拆分 + `runtime/`/`archive/`/`docs/prototypes/` 目录重组 + skill 审查修复）
+- `CHANGELOG.md` — 版本变更（0.1.1 = v0.3/v0.4 开发线合入；0.1.2 = 生图便宜档 zimage/qwen21t 复活；0.2.1 = 看板历史页；0.3.0 = VSR 超分主力 + Kaggle 生图双卡/LoRA + 统一产物目录 config/clean + Go/前端工程化与目录重组 + AGENTS.md）
 
 ## archive/ — 历史文档归档
 - `archive/test-report-qwen21t.md` — qwen21t 生图线专项报告（2026-11-21 存档；该线后于 v0.1.2 复活并现役，现行数据见 `data/test-log.md`）

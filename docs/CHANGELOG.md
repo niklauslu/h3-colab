@@ -7,20 +7,22 @@
 
 # Changelog
 
-## [0.4.0] - 2026-12-03
+## [0.3.0] - 2026-12-03
 
-### 工程化目录重组与资产审查修复
+### 工程化重构、前端 Vite/Vue/Tailwind 化、AGENTS.md 与 README 优化
 
-- **`h3ctl/` Go 工程化拆分**：将扁平 `package main`（19 个 `.go` + `dashboard.html`）重构为标准 Go 工程布局：`h3ctl/cmd/h3ctl/main.go` + `h3ctl/internal/{logx,cliutil,jsonx,config,clean,stations,boardstate,colab,kaggle,dashboard}`；彻底解开 `updown ↔ layers`、`dashboard ↔ kaggle`、`clean → dashboard` 循环/隐性耦合，收敛 `kaggle` 图像缩放全局可变状态为参数结构体，保留纯 stdlib 零第三方依赖。根目录新增 `Makefile`（`make build/test/vet/install`）。
+- **`h3ctl/` Go 工程化拆分**：将扁平 `package main`（19 个 `.go`）重构为标准 Go 工程布局：`h3ctl/cmd/h3ctl/main.go` + `h3ctl/internal/{logx,cliutil,jsonx,config,clean,stations,boardstate,colab,kaggle,dashboard}`；彻底解开 `updown ↔ layers`、`dashboard ↔ kaggle`、`clean → dashboard` 循环/隐性耦合，收敛 `kaggle` 图像缩放全局可变状态为参数结构体，保留纯 stdlib 零第三方依赖。根目录新增 `Makefile`（`make all/web/web-dev/build/test/vet/install`）。
+- **看板前端工程化（`web/`）**：将 1,048 行单文件 `dashboard.html` 迁移为 **Vite + Vue 3 + TypeScript + Tailwind CSS v4** 工程（拆分为 8 个 SFC 组件 + `useDashboard` composable，完整保留 `docs/prototypes/h3-dashboard.html` 设计 token 与全功能）；构建静态产物落 `h3ctl/internal/dashboard/dist/`，由 Go 通过 `//go:embed all:dist` + SPA fallback 静态托管（离线可用、纯 Go 用户无需 Node 即可 `go build`）。
 - **根目录收敛至 `runtime/` 与 `archive/`**：
-  - `colab/`、`kaggle/`、`workflows/` 中的现役远端运行时负载统一收归 `runtime/{colab,kaggle,workflows}`；`h3ctl` 的 `ProjRoot()` 与运行时加载链路同步切换（保留旧路径兼容回退），并移除早已归档的 `server_h3.py` 死上传条目，HF token 支持优先从 `~/.h3ctl/hf_token.txt` 读取。
-  - 原 `scripts/`、`colab/archived/`、`workflows/archived/` 统一收归 `archive/{colab,scripts,workflows}`（附 `archive/README.md`），删除 9 个 `" 2"` 重复脏文件及含硬编码个人路径的 `gen_clips_batch*.sh`。
-  - 原 `原型/h3-dashboard.html` 移入 `docs/prototypes/h3-dashboard.html`，删除根目录空 `out/` 目录，`.gitignore` 新增 `runtime/colab/hf_token.txt` 与 `kaggle_tmp/`。
+  - `colab/`、`kaggle/`、`workflows/` 中的现役远端运行时负载统一收归 `runtime/{colab,kaggle,workflows}`；`h3ctl` 的 `ProjRoot()` 与运行时加载链路同步切换（保留旧路径兼容回退），移除早已归档的 `server_h3.py` 死上传条目，HF token 支持优先从 `~/.h3ctl/hf_token.txt` 读取。
+  - 原 `scripts/`、`colab/archived/`、`workflows/archived/` 统一收归 `archive/{colab,scripts,workflows}`（附 `archive/README.md`），删除 9 个 `" 2"` 重复脏文件、含个人路径的 `gen_clips_batch*.sh` 与空 `out/` 目录。
+  - 原 `原型/h3-dashboard.html` 移入 `docs/prototypes/h3-dashboard.html`，`.gitignore` 新增 `runtime/colab/hf_token.txt`、`kaggle_tmp/`、`web/node_modules/`。
+- **开发规范与文档精简**：
+  - 新增根目录 [`AGENTS.md`](../AGENTS.md)，与面向使用者的 `skills/h3-colab/SKILL.md` 互补，规范目录边界、单一事实源、构建测试与安全底线。
+  - 瘦身中英双语 `README.md` / `README.zh-CN.md`，能力矩阵改按 **功能（生视频 / 生图 / 视频超分）× 平台（Colab / Kaggle）** 重组；完整 9 档 Colab 站点明细下沉至 `docs/CAPABILITIES.md`。
 - **`skills/`、`workflows/` 与 CLI 审查修复**：
   - `h3ctl upscale` 补齐 `--tile-overlap` 旗标并透传至 `vsr_engine.py`；
   - 修正 `skills/h3-colab/SKILL.md`、`references/vsr-contract.md`、`scripts/probe_input.py`、`skills/README.md`、`runtime/workflows/README.md`、`docs/guides/agent-manual.md` 中的 6 处过时或错误指令（删除不存在的 `h3ctl up --wait`、修正 `h3ctl logs -n 30 <会话>` 旗标顺序、修正 `probe_input.py` 路径与 L4 推荐参数、更正软链与模板现役状态说明）。
-
-## [0.3.0] - 2026-12-03
 
 ### 统一产物目录配置（`h3ctl config`）与缓存清理（`h3ctl clean`）
 

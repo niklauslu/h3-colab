@@ -1,7 +1,8 @@
 package dashboard
 
 // dashboard.go — 本地 Web 实时看板(只读): Kaggle T4×2 批处理线 + Colab VM 线一页看全。
-// 前端按 docs/prototypes/h3-dashboard.html 设计稿实现(dashboard.html, go:embed 内嵌)。
+// 前端源码位于仓库根目录 web/(Vite + Vue 3 + Tailwind CSS), 按 docs/prototypes/h3-dashboard.html
+// 设计 token 实现, 构建产物落 ./dist 并通过 go:embed 编进二进制。
 //
 // 设计铁律(2026-12-01 任务书 + 补充稿):
 //   - 纯 stdlib 零第三方依赖; 前端单 HTML go:embed, 无构建无 CDN(离线可用)
@@ -32,6 +33,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net"
 	"net/http"
@@ -1533,16 +1535,38 @@ func dashEnqueueColabPreview(session string, port int, cj colabJob, fname, subfo
 
 func dashMux() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", dashHandleIndex)
 	mux.HandleFunc("/api/state", dashHandleState)
 	mux.HandleFunc("/preview", dashHandlePreviewQ)
 	mux.HandleFunc("/preview/", dashHandlePreviewP)
+	mux.Handle("/", dashSPAHandler())
 	return mux
 }
 
-func dashHandleIndex(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	io.WriteString(w, dashHTML)
+// dashSPAHandler — 托管 Vite 构建的静态资源(dist/), 未命中实体文件时回落 index.html(支持 /history 客户端路由)
+func dashSPAHandler() http.Handler {
+	sub, err := fs.Sub(distFS, "dist")
+	if err != nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "dashboard assets missing", 500)
+		})
+	}
+	fileSrv := http.FileServer(http.FS(sub))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rel := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(r.URL.Path)), "/")
+		if rel != "" && rel != "." {
+			if fi, err := fs.Stat(sub, rel); err == nil && !fi.IsDir() {
+				fileSrv.ServeHTTP(w, r)
+				return
+			}
+		}
+		index, err := fs.ReadFile(sub, "index.html")
+		if err != nil {
+			http.Error(w, "index.html missing", 500)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(index)
+	})
 }
 
 func dashHandleState(w http.ResponseWriter, _ *http.Request) {

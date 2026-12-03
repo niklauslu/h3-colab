@@ -10,6 +10,9 @@ colab/hf_token.txt
 __pycache__/
 *.pyc
 
+# 前端依赖（构建产物 h3ctl/internal/dashboard/dist/ 随仓库保留，供纯 Go 用户直接 go build）
+web/node_modules/
+
 # 大文件与本地产物（样片 samples/ 保留，原始 outputs/ 不入库）
 outputs/
 kaggle_tmp/

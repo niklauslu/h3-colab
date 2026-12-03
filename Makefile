@@ -1,6 +1,14 @@
-.PHONY: build test vet install clean-bin
+.PHONY: all web web-dev build test vet install clean-bin
 
 PREFIX ?= /usr/local/bin
+
+all: web build
+
+web:
+	cd web && npm run build
+
+web-dev:
+	cd web && npm run dev
 
 build:
 	cd h3ctl && go build -o h3ctl ./cmd/h3ctl

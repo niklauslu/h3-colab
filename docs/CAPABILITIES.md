@@ -1,16 +1,33 @@
 # 能力矩阵（平台 × 能力）
 
-> 最后更新：2026-12-03 · 对应 h3ctl v0.4.0（工程化目录重组：`h3ctl/cmd+internal` + `runtime/` + `archive/`；L4 超分主力、Kaggle 生图双卡/LoRA 与统一产物目录全通）
+> 最后更新：2026-12-03 · 对应 h3ctl v0.3.0（L4 超分主力、Kaggle 生图双卡/LoRA、统一产物目录、`h3ctl`+`web` 工程化与 `runtime/` 收敛全通）
 > 单一事实源：本文件 + `h3ctl stations` + 看板 `/api/state.capabilities`。
 
-## 总览
+## 总览（功能 × 平台）
 
-| 平台 | 生图 | 生视频 | 视频超分 |
-|---|---|---|---|
-| **Colab** | ✅ 已实现<br>`zimage` × T4 / `qwen21t` × L4 / `h3image` × A100<br>入口 `h3ctl gen --mode t2i\|edit` | ✅ 已实现<br>`h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ **主力方案已定**<br>`vsr` × **L4 FP8（选定主力：9m53s/124帧全片, CU≈0.52）**<br>T4 仅兼容兜底（2h24min）<br>入口 `h3ctl upscale` |
-| **Kaggle** | ✅ 已实现<br>ComfyUI 无头批处理：`zimage`（单卡 **32s/张** · 双卡 **~25s/张** · **LoRA 36–40s/张**）/ `qwen21t`（待冒烟）<br>入口 `h3ctl kaggle image` | ✅ 已实现<br>T4×2 Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` | 🟡 未评估<br>T4 `sm_75` 兼容与配额代价未知 |
+| 功能 | Google Colab | Kaggle T4×2（0 CU · 45h/周） |
+|---|---|---|
+| **生视频** | ✅ `h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` |
+| **生图** | ✅ `qwen21t` × L4 / `zimage` × T4 / `h3image` × A100<br>入口 `h3ctl gen --mode t2i\|edit` | ✅ 无头 ComfyUI：`zimage`（单卡 **32s/张** · 双卡 **~25s/张** · **LoRA 36–40s/张**）/ `qwen21t`（待冒烟）<br>入口 `h3ctl kaggle image` |
+| **视频超分** | ✅ **主力方案已定**：`vsr` × **L4 FP8（9m53s/124帧全片, CU≈0.52）**；T4 仅兼容兜底<br>入口 `h3ctl upscale` | 🟡 未评估<br>T4 `sm_75` 兼容与配额代价未知 |
 
 图例：✅ 可用 · 🟡 规划/未评估 · ⛔ 不可用。
+
+## Colab 站点矩阵明细（与 `h3ctl stations` 同源）
+
+| 档案 | 默认机型 | 显存下限 | 类别 | 用途与热跑实测 | 冷启动增量 | 单条成本参考 |
+|---|---|---|---|---|---|---|
+| `h3pika` | A100 | ≥34G | video | 视频·ref2v 主力 Pika 6 步（ref2v 107s ⭐ / t2v 102s ⭐） | DiT+LoRA ~53GB | ~0.2 CU/条 |
+| `h3turbo` | A100 | ≥34G | video | 视频·官方 turbo 抽屉 + Pika 双 LoRA（fl2v 4 步 92s ⭐） | 双底模+LoRA ~81GB | ~0.2 CU/条 |
+| `h3omni` | A100 | ≥34G | video | 视频·全能单 DiT（OmniRef，ref2v 139s） | Omni DiT ~52GB | ~0.26 CU/条 |
+| `h3image` | A100 | ≥34G | image | 生图·H3 全模态（6 步 CFG-free，编辑 16s ⭐ / 16 参考） | image DiT+VAE ~49GB | ~0.04–0.14 CU |
+| `qwen21t` | L4 | ≥14G | image | 生图便宜档·Qwen2.1-Turbo 20B INT8（t2i/编辑/中文/RGBA 21s ⭐） | ~30GB | ~0.01 CU/张 |
+| `zimage` | T4 | ≥14G | image | 生图最便宜档·Z-Image-Turbo 6B（8 步热跑 53s） | ~21GB | ~0.02 CU/张 |
+| `vsr` | L4 | ≥14G | vsr | 视频超分·SeedVR2 3B FP8 主力（124 帧全片 9m53s / 音轨回混）；T4 兜底 | DiT+VAE ~4.5GB | L4 ~0.52 CU |
+| `h3core` | A100 | ≥34G | video | 共享底座预载（TE + 双 VAE） | ~30.5GB | — |
+| `h3tao` | A100 | ≥34G | video | fl2v 实验·TaoMate 3 步（已挂起） | DiT+LoRA ~24GB | — |
+
+**默认路由**：t2v → `h3pika` · fl2v → `h3turbo` 4 步 · ref2v → `h3pika` · 生图/中文/编辑 → `qwen21t` × L4（或 Kaggle `zimage` 0 CU）· 超分 → `vsr` × L4。
 
 ## 各能力详情
 

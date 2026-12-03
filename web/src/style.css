@@ -1,0 +1,203 @@
+@import "tailwindcss";
+
+/* ===== 设计 token: 对齐 docs/prototypes/h3-dashboard.html ===== */
+@theme {
+  --color-bg: #07080a;
+  --color-surface: #101111;
+  --color-surface-2: #1b1c1e;
+  --color-sidebar: #0a0b0d;
+  --color-fg: #f0f0f0;
+  --color-fg-2: #cecece;
+  --color-muted: #a4a5a7;
+  --color-dim: #8a8b8d;
+  --color-accent: #f5b544;
+  --color-ok: #5fc992;
+  --color-bad: #ff6b6b;
+  --color-info: #55b3ff;
+
+  --font-sans: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, "JetBrains Mono", Consolas, monospace;
+}
+
+:root {
+  --bg: #07080a;
+  --surface: #101111;
+  --surface-2: #1b1c1e;
+  --fg: #f0f0f0;
+  --fg-2: #cecece;
+  --muted: #a4a5a7;
+  --dim: #8a8b8d;
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.13);
+  --accent: #f5b544;
+  --accent-dim: rgba(245, 181, 68, 0.14);
+  --ok: #5fc992;
+  --ok-dim: rgba(95, 201, 146, 0.12);
+  --bad: #ff6b6b;
+  --bad-dim: rgba(255, 107, 107, 0.12);
+  --info: #55b3ff;
+  --info-dim: rgba(85, 179, 255, 0.12);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px/1.5 var(--font-sans);
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  letter-spacing: 0;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--dim);
+  flex: none;
+}
+
+.dot-live {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px var(--ok-dim);
+}
+
+.dot-run {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-dim);
+  animation: pulse-dot 1.8s ease-in-out infinite;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 7px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 590;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.badge-ok {
+  background: var(--ok-dim);
+  color: var(--ok);
+}
+
+.badge-bad {
+  background: var(--bad-dim);
+  color: var(--bad);
+}
+
+.badge-info {
+  background: var(--info-dim);
+  color: var(--info);
+}
+
+.track-run {
+  position: relative;
+  background: var(--accent);
+}
+
+.track-run::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: sweep 1.4s linear infinite;
+}
+
+.thumb-skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.045) 50%, transparent 70%);
+  animation: skel 1.6s linear infinite;
+}
+
+.ev-new {
+  animation: evin 300ms var(--ease);
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes skel {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes evin {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
