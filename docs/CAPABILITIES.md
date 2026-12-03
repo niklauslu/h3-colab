@@ -1,6 +1,6 @@
 # 能力矩阵（平台 × 能力）
 
-> 最后更新：2026-12-03 · 对应 h3ctl v0.3.2（支持 `npx skills add niklauslu/h3-colab` 自包含分发 + 根目录 `go.mod` 单二进制直装；L4 超分主力、Kaggle 生图双卡/LoRA、统一产物目录与 `h3ctl`/`web` 工程化全通）
+> 最后更新：2026-12-03 · 对应 h3ctl v0.3.3（生图全链路收官：Colab/Kaggle 双端对齐多 `--lora` + `--upscale 2x|4x`/独立超分、Kaggle `qwen21t` T4×2 跨卡常驻 26s/张全能力实测通过；`npx skills` 自包含分发 + 单二进制直装）
 > 单一事实源：本文件 + `h3ctl stations` + 看板 `/api/state.capabilities`。
 
 ## 总览（功能 × 平台）

@@ -1035,10 +1035,10 @@ t0 = time.time()
 if not os.path.isdir(os.path.join(CUI_DIR, ".git")):
     print("📥 Cloning ComfyUI…", flush=True)
     subprocess.run(["git", "clone", "-q", "--depth", "1", "https://github.com/comfyanonymous/ComfyUI.git", CUI_DIR], check=True)
-if PROFILE == "qwen21t":
+if PROFILE in ("qwen21t", "zimage"):
     mgpu_dir = os.path.join(CUI_DIR, "custom_nodes", "ComfyUI-MultiGPU")
     if not os.path.isdir(mgpu_dir):
-        print("📥 Cloning ComfyUI-MultiGPU (T4x2 VRAM split for qwen21t)…", flush=True)
+        print(f"📥 Cloning ComfyUI-MultiGPU (T4x2 VRAM split for {PROFILE})…", flush=True)
         subprocess.run(["git", "clone", "-q", "--depth", "1", "https://github.com/pollockjj/ComfyUI-MultiGPU.git", mgpu_dir], check=True)
 print(f"✅ ComfyUI ready at {CUI_DIR} ({time.time() - t0:.0f}s)", flush=True)
 
@@ -1215,7 +1215,7 @@ def _detect_gpus():
 DETECTED_GPUS = _detect_gpus()
 NUM_WORKERS = max(1, min(REQ_WORKERS, DETECTED_GPUS, len(JOBS)))
 SPLIT_MULTI_GPU = (
-    PROFILE == "qwen21t"
+    PROFILE in ("qwen21t", "zimage")
     and NUM_WORKERS == 1
     and DETECTED_GPUS >= 2
     and os.path.isdir(os.path.join(CUI_DIR, "custom_nodes", "ComfyUI-MultiGPU"))

@@ -7,7 +7,9 @@
 
 # Changelog
 
-## [未发布] — Colab 生图对齐 LoRA + 双平台生图超分（2×/4×）
+## [0.3.3] - 2026-12-03
+
+### 生图全链路收官：Colab/Kaggle 多 LoRA + 双平台超分(2×/4×) + Kaggle `qwen21t` T4×2 跨卡常驻
 
 - **Colab 生图对齐多 LoRA**（`h3ctl/internal/colab/gen.go`、`runtime/colab/h3api.py`）：
   - `h3ctl gen --mode t2i|edit` 支持可重复 `--lora`（对齐 Kaggle 语法：`hf:owner/repo:file[@0.8]` / `https://...[@0.8]` / 本地 `.safetensors` 按 SHA1 前 8 位去重流式上传 / 远端已有文件名），并保持视频线原有 `--lora` 兼容；
@@ -20,7 +22,7 @@
   - Stage 5（3/3）：与 Kaggle 同参产出像素级一致，162.2 MB HF LoRA 首次下载 3s，二次提交命中 `[lora] cache hit` 零重复下载；
   - Stage 6（2/2）：已有图片独立 2× 超分（1024→2048）端到端 **28s**，生图 + LoRA + 2× 内联超分一条龙 **2m28s**；代表 2K 样图归档至 `samples/zimage/`。
 - **Kaggle `qwen21t` T4×2 跨卡常驻落地与 4 场景全能力实测通过（2026-12-03）**：
-  - `h3ctl/internal/kaggle/kaggle_image.go` 为 `qwen21t` 自动引入 `ComfyUI-MultiGPU`（GPU0 常驻 7.26 GB DiT / GPU1 常驻 10.03 GB TE+VAE，零 offload）；
+  - `h3ctl/internal/kaggle/kaggle_image.go` 为 `qwen21t`（及 `zimage` 单实例模式）自动引入 `ComfyUI-MultiGPU`（GPU0 常驻 DiT / GPU1 常驻 TE+VAE，零 offload）；
   - 实机 4 场景冒烟（`h3img-qwen21t-smoke4-1203-1407`，4/4，7m52s，0.13h，0 CU，peak RAM 25.3 GB）：中文海报 70.1s（冷，零错字）、**原生透明 RGBA 26.0s（热 ⭐，~138 张/h，74.4% 真 Alpha）**、单图换景 52.4s、双图多参考合成 96.1s；样图归档至 `samples/kaggle-qwen21t/`。
 
 ## [0.3.2] - 2026-12-03

@@ -15,7 +15,7 @@
 | 功能 | Google Colab | Kaggle T4×2（0 CU · 45h/周） |
 |---|---|---|
 | 🎬 **生视频** | **A100**：`h3pika` ref2v 主力（~107s ⭐）· `h3turbo` fl2v 4 步（~92s ⭐）· `h3omni`（~139s）；9:16 最长 15s 自动对齐 `17k+5` 帧格点；**≈¥0.2/条（约 API 的 1/12）**<br>入口：`h3ctl up h3pika h3 && h3ctl gen --mode t2v\|fl2v\|ref2v …` | **Wan2GP H3** 批处理线：480p–720p 草稿与量产 **零 CU**，支持逐条 Dataset 外推与超时自动补做<br>入口：`h3ctl kaggle gen --jobs tasks.json …` |
-| 🖼️ **生图** | **`qwen21t` × L4**（~21s，~0.01 CU；中文文字/编辑/RGBA/多参考）· **`zimage` × T4**（~53s）· **`h3image` × A100**（~16s 编辑）<br>入口：`h3ctl up qwen21t h3img && h3ctl gen --mode t2i\|edit …` | **无头 ComfyUI**（`zimage`）：单卡 **32s/张**、双卡并行 **~25s/张**（`--workers auto` 在 N≥8 自动双卡）、**LoRA** 36–40s/张（**0 CU**）；`qwen21t` 待冒烟<br>入口：`h3ctl kaggle image --profile zimage …` |
+| 🖼️ **生图** | **`qwen21t` × L4**（~21s，~0.01 CU；中文文字/编辑/RGBA/多参考）· **`zimage` × T4**（~53s）· **`h3image` × A100**（~16s 编辑）；**支持多 `--lora` + `--upscale 2x\|4x` + 独立 2× 超分（28s）**<br>入口：`h3ctl up qwen21t h3img && h3ctl gen --mode t2i\|edit\|iupscale …` | **无头 ComfyUI（0 CU）**：**`qwen21t` T4×2 跨卡常驻**（热态 **26s/张 ⭐**，中文海报/原生透明 RGBA/单双图多参考编辑全通）· **`zimage`**（单卡 32s / 双卡 ~25s / LoRA 36–40s）；支持 `--upscale 2x\|4x` 与 `--mode upscale`<br>入口：`h3ctl kaggle image --profile qwen21t\|zimage …` |
 | 🔍 **视频超分** | **`vsr` × L4**（SeedVR2 3B FP8，**选定主力**）：124 帧 2× 全片 **9m53s / CU≈0.52**，无损回混原音轨；T4 兜底<br>入口：`h3ctl upscale --input clip.mp4 --resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16` | 🟡 规划中（未评估） |
 
 > 完整 9 档 Colab 站点参数表（显存下限、冷启动增量、单条成本等）见 **[docs/CAPABILITIES.md](docs/CAPABILITIES.md)** 或直接运行 `h3ctl stations`。
