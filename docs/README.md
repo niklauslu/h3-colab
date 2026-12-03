@@ -20,7 +20,8 @@
 ## research/ — 预研与方案设计
 - `research/video-super-resolution.md` — **视频超分（VSR）技术调研与落地方案**（FlashVSR v1.1 MLX 本机线 / SeedVR2 Colab L4 线 / Kaggle T4 约束与分阶段路线图）
 - `research/kaggle-image.md` — **Kaggle 生图线技术方案**（Go `h3ctl kaggle image` + ComfyUI 无头批处理，覆盖 `zimage` / `qwen21t` 与 Web Dashboard）
-- `.workbuddy/skills/h3-vsr/SKILL.md` — **agent skill**：把视频超分到 1080p 的唯一入口是 `h3ctl upscale`（`scripts/vsr_seedvr2_colab.py` 仅为验证脚本）
+- `skills/README.md` — **项目级 Agent Skills 入口**（Apache-2.0，可复制到其他工作区复用；实体在 `.workbuddy/skills/`）
+- `skills/h3-colab/SKILL.md` — **唯一 skill，配合 `h3ctl` 使用**：Colab/Kaggle × 生图/生视频/超分路由、铁律、命令速查，内含 SeedVR2 超分专项（`scripts/vsr_seedvr2_colab.py` 仅为验证脚本）
 
 ## assets/ — 图片素材
 - `assets/dashboard-main.png` / `assets/dashboard-history.png` — `h3ctl dashboard` 看板截图（根 README 嵌图用）

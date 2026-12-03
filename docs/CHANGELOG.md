@@ -7,6 +7,13 @@
 
 # Changelog
 
+## [未发布] — Agent Skills 整合为单一入口、随仓库开源
+
+- **整合为单一 skill · `h3-colab`**：把原 `h3-vsr` 超分 skill 的内容（L4 主力参数、机型 gate、失败排查、可比性口径）与平台×能力路由合并为**一个** skill，明确定位为 **`h3ctl` 的操作代理层**：skill 只决定何时用哪条命令/参数，执行全部由 `h3ctl` 完成。删除 `h3-vsr` 目录与软链，消除双入口。
+- **新增 · 根目录 `skills/` 开源实体**：skill 实体从 `.workbuddy/skills/` 移到 `skills/h3-colab/`（含 `references/vsr-contract.md`、`scripts/probe_input.py`）+ `skills/README.md` 复用说明；本地 WorkBuddy 用 `.workbuddy/skills/h3-colab` 软链加载，而 `.workbuddy/` 整体加入 `.gitignore` 不入库。
+- **开源与复用**：Apache-2.0；把整个 `skills/h3-colab/` 目录复制到目标工作区 `.workbuddy/skills/`（或建软链）即可用；权重不随仓库分发。
+- **文档同步**：中英 README、docs/README、CAPABILITIES、agent-manual、cookbook、vsr-benchmark、TODO 全部改为单一 skill 口径，链接指向 `skills/h3-colab/SKILL.md` 实体文件。
+
 ## [未发布] — Kaggle 生图线落地（Go `h3ctl kaggle image` + ComfyUI + 看板）
 
 - **架构收口**：以 Go `h3ctl kaggle image` 为唯一控制入口，远端采用 **ComfyUI 无头批处理**（`127.0.0.1:8188`，装在 `/kaggle/tmp/`），一套薄 runner 同时覆盖 `zimage`（6B t2i）与 `qwen21t`（20B INT8，t2i + edit 多参考），直接复用仓库 `workflows/*_api.json` 与 Colab 同源权重（`Comfy-Org/*`），不再维护独立手工 Python 模板。
@@ -30,7 +37,7 @@
 - **新增** `h3ctl upscale`：视频超分唯一用户入口。支持单文件/目录批量、短边分辨率、4n+1 batch、模型/量化切换、VAE tiling、BlockSwap、长视频分块；提交后自动轮询并把产物下载到 `outputs/<name>_<时间戳>/`。
 - **新增** `vsr` 档案：`bootstrap_h3.py` 定义 SeedVR2 3B FP8 + 共享 VAE + GGUF Q4 权重与 L4/A100/T4 机型 gate；`colab/vsr_engine.py` 作为 VM 侧正式引擎，跑 SeedVR2 CLI 后用 ffmpeg 无损回混原音轨并用 ffprobe 校验。
 - **新增** `h3api.py` `mode=upscale`：豁免 prompt/seconds 生成校验，独立引擎后台执行、`vsr_work/<job>` 落盘 progress/result，产物注册进 ComfyUI/output 复用 `/result` + `/files` 下载链路；看板对 upscale 任务跳过生成帧格点折算。
-- **新增** 项目级 agent skill `.workbuddy/skills/h3-vsr/SKILL.md`：触发词、机型/参数速查、失败排查；明确 `scripts/vsr_seedvr2_colab.py` 仅为验证脚本，不在新流程调用。
+- **新增** 项目级 agent skill `.workbuddy/skills/h3-vsr/SKILL.md`（历史记录：该文件后于 12-03 合并入 `h3-colab` 单一 skill，原路径已删除）：触发词、机型/参数速查、失败排查；明确 `scripts/vsr_seedvr2_colab.py` 仅为验证脚本，不在新流程调用。
 - **文档**：agent-manual / cookbook / 中英 README / docs README / TODO 同步；`scripts/vsr_seedvr2_colab.py` 保留作冒烟验证，不再作为用户入口。
 - **实测（2026-12-02，三组完成）**：
   - T4 兼容档：124 帧全片 2× 跑通（GGUF Q4 + BlockSwap16 + 512 tile），1536×896/24fps/124帧 + AAC 回混，8637s（2h24min），CU≈3.37。

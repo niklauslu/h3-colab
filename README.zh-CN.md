@@ -84,7 +84,8 @@ h3ctl status h3 && h3ctl dashboard && h3ctl down h3
 | [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) | **能力矩阵**：Colab/Kaggle × 生图/生视频/超分 的现状与入口 |
 | [`docs/research/video-super-resolution.md`](docs/research/video-super-resolution.md) | 视频超分（VSR）调研与分阶段路线图（FlashVSR MLX / SeedVR2 L4） |
 | [`docs/data/vsr-benchmark.md`](docs/data/vsr-benchmark.md) | VSR 实测与定案（L4 主力 124帧全片9m53s/CU≈0.52、T4 兜底、对比契约） |
-| [`.workbuddy/skills/h3-vsr/SKILL.md`](.workbuddy/skills/h3-vsr/SKILL.md) | agent skill：一句话把视频超分到 1080p（唯一入口 `h3ctl upscale`） |
+| [`skills/README.md`](skills/README.md) | **项目级 Agent Skill（Apache-2.0，可复用）**：复制到自己工作区的方法 |
+| [`skills/h3-colab/SKILL.md`](skills/h3-colab/SKILL.md) | **唯一 agent skill，配合 `h3ctl` 使用**：Colab/Kaggle × 生图/生视频/超分 路由、铁律、命令速查、超分参数与排查 |
 | [`docs/TODO.md`](docs/TODO.md) | 待办路线图 |
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | 版本变更 |
 | [`kaggle/README.md`](kaggle/README.md) | Kaggle T4×2 批量线：notebook 引擎、jobs.json 字段、坑清单 |

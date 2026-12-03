@@ -87,7 +87,8 @@ Kaggle batch line: **[kaggle/README.md](kaggle/README.md)**
 | [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) | **Capability matrix**: Colab/Kaggle × image/video/upscale, with entry points |
 | [`docs/research/video-super-resolution.md`](docs/research/video-super-resolution.md) | VSR research & staged rollout plan (FlashVSR MLX / SeedVR2 L4) |
 | [`docs/data/vsr-benchmark.md`](docs/data/vsr-benchmark.md) | VSR benchmark & decision (L4 primary 124f full-clip 9m53s/CU≈0.52, T4 fallback, comparison contract) |
-| [`.workbuddy/skills/h3-vsr/SKILL.md`](.workbuddy/skills/h3-vsr/SKILL.md) | Agent skill: upscale video to 1080p in one command (`h3ctl upscale`) |
+| [`skills/README.md`](skills/README.md) | **Agent skill (Apache-2.0, reusable)**: how to copy it into your own workspace |
+| [`skills/h3-colab/SKILL.md`](skills/h3-colab/SKILL.md) | **The single agent skill, paired with `h3ctl`**: Colab/Kaggle × image/video/VSR routing, iron rules, command map, VSR parameters & troubleshooting |
 | [`docs/TODO.md`](docs/TODO.md) | roadmap |
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | release notes |
 | [`kaggle/README.md`](kaggle/README.md) | Kaggle T4×2 batch line: notebook engine, jobs.json schema, pitfalls |

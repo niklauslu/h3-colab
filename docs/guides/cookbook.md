@@ -24,7 +24,7 @@ h3ctl upscale --input clip.mp4 --no-audio
 ```
 
 `--resolution` 是短边像素：768×448 → `1080` 得 1851×1080；`896` 才是 2×。
-输出落 `outputs/<name>_<时间戳>/`，已自动回混原音轨。详细参数与排查见 `h3-vsr` skill。
+输出落 `outputs/<name>_<时间戳>/`，已自动回混原音轨。详细参数与排查见 `h3-colab` skill 的「视频超分专项」。
 
 ## 视频三模式（Colab A100）
 

@@ -26,8 +26,9 @@ HF token 放 `colab/hf_token.txt`（gated 权重）。`h3ctl stations` 随时看
 | 「生一张图」 | `h3ctl load h3image h3` → `h3ctl gen --mode t2i --prompt "…" --width 1024 --height 1024` |
 | 「编辑这张图」 | `h3ctl gen --mode edit --ref 源图.png=image --prompt "改 X，保持主体不变"`（源图先压 ~1024）|
 | 「Kaggle 出一条草稿」 | `h3ctl kaggle gen --name X --prompt-file F.txt --ref 设定.jpg --seed 42 --resolution 480p --seconds 5`（零 CU, T4×2, 上限 720p; 详见 kaggle/README.md）|
+| 「Kaggle 批量生图」 | `h3ctl kaggle image --profile zimage --jobs jobs.image.json`（零 CU, ComfyUI 无头; 单卡 32s/张, N≥8 自动双卡 ~25s/张; `qwen21t` 支持 t2i/edit）|
 | 「批量出 N 条」 | 循环 `h3ctl gen`（换 seed 抽卡；同参重交=缓存命中秒回）|
-| 「把这条/这批视频超分到 1080p」 | `h3ctl upscale --input <文件或目录> --session vsr --resolution 1080`（自动建 VSR 站、回混音轨、下载到 outputs；**唯一用户入口**，详见 `h3-vsr` skill）|
+| 「把这条/这批视频超分到 1080p」 | `h3ctl upscale --input <文件或目录> --session vsr --resolution 1080`（自动建 VSR 站、回混音轨、下载到 outputs；**唯一用户入口**，详见 `h3-colab` skill 的「视频超分专项」）|
 | 「换个方案」 | `h3ctl load <档案> h3`（盘上已有文件时 ~1-3min 纯换表）|
 | 「盘上有哪些方案」 | `h3ctl loaded h3` |
 | 「VM 日志看看」 | `h3ctl logs h3 --file setup`（或 comfy/api/err/daemon/all；--follow 跟踪）|
@@ -56,7 +57,7 @@ h3ctl upscale --input <文件|目录> [--session vsr] [--machine L4|A100|T4]
 ```
 
 `--resolution` 是短边像素；`--batch-size` 必须 4n+1。T4 必须配 `--tiled --blocks 16 --tile-size 512`。
-`scripts/vsr_seedvr2_colab.py` 只是验证脚本，**不要在新流程里调用**；agent 请加载 `.workbuddy/skills/h3-vsr/SKILL.md`。
+`scripts/vsr_seedvr2_colab.py` 只是验证脚本，**不要在新流程里调用**；agent 请加载 `skills/h3-colab/SKILL.md`（本地 WorkBuddy 经 `.workbuddy/skills/h3-colab` 软链加载）——它是项目唯一 skill、配合 `h3ctl` 使用，超分细节在其「视频超分专项」章节。
 
 节点寻址/工作流 JSON 全部封装在外壳 TEMPLATES 内，agent 永不接触。
 提示词建议（ref2v/edit）：`subject_definitions:` + `<Picture N>` 位置标记（官方格式）。

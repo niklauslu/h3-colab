@@ -90,4 +90,4 @@
 | Kaggle 生视频 | `h3ctl kaggle gen …` |
 | Kaggle 生图 | `h3ctl kaggle image --profile zimage\|qwen21t …` |
 | 看板 | `h3ctl dashboard` |
-| agent 能力说明 | `.workbuddy/skills/h3-vsr/SKILL.md`（超分）、`docs/guides/agent-manual.md`（全量） |
+| agent 能力说明 | `skills/h3-colab/SKILL.md`（**唯一 skill，配合 `h3ctl`**，含超分专项）、`docs/guides/agent-manual.md`（全量） |
