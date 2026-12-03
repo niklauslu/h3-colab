@@ -25,10 +25,12 @@
 - `qwen21t/inpaint_marked_crane.png` — 局部编辑（标记式）：红色标记区→白鹭群，标记外零扰动
 - `qwen21t/t2i_transparent_cup.png` — t2i 直接透明生成（茶杯，10s）
 
-## 生图便宜档·Z-Image-Turbo（Colab `zimage` 配方 · T4 · 8步）
+## 生图便宜档·Z-Image-Turbo（Colab `zimage` 配方 · T4 · 8步 · 支持多 LoRA + 2×/4× 超分）
 
 - `zimage/t2i_cat_snow_1024.png` — 文生图 1024²（冷跑 2m07s）
 - `zimage/t2i_hanfu_832x1216.png` — 竖版 832×1216（热 53s ≈0.02 CU）
+- `zimage/iupscale_2x_swordsman_2048.png` — 已有图片独立 2× 超分：1024² → **2048²**（`4x-UltraSharp`，端到端 **28s ⭐**，4.75 MB）
+- `zimage/lora_pixel_085_up2x_2048.png` — 生图 + LoRA@0.85 + 内联 2× 超分一条龙：1024² → **2048²**（像素风，端到端 2m28s，3.61 MB）
 
 ## Kaggle 生图线·Z-Image-Turbo（`h3ctl kaggle image` · T4×2 · 0 CU · 8步）
 

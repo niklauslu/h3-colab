@@ -32,6 +32,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -47,6 +48,9 @@ from urllib.parse import parse_qs, urlparse
 ROOT = os.environ.get("H3_ROOT", "/content/h3")
 CUI_INPUT = os.environ.get("H3_CUI_INPUT", "/content/ComfyUI/input")
 CUI_OUTPUT = os.environ.get("H3_CUI_OUTPUT", "/content/ComfyUI/output")
+CUI_LORAS = os.environ.get("H3_CUI_LORAS", "/content/ComfyUI/models/loras")
+CUI_UPSCALE_MODELS = os.environ.get("H3_CUI_UPSCALE_MODELS", "/content/ComfyUI/models/upscale_models")
+LORA_CACHE = os.environ.get("H3_LORA_CACHE", f"{ROOT}/loras_cache")
 COMFY = os.environ.get("H3_COMFY", "http://127.0.0.1:8189")
 DRYRUN = os.environ.get("H3_DRYRUN") == "1"
 os.makedirs(ROOT, exist_ok=True)
@@ -566,10 +570,228 @@ def _poll_vsr(job):
         job["progress"] = dict(job.get("progress") or {}, elapsed_s=round(el, 1))
 
 
+def _safe_lora_filename(name):
+    base = os.path.basename((name or "").strip())
+    if not base or base in (".", ".."):
+        raise ValueError(f"非法 LoRA 文件名: {name!r}")
+    return re.sub(r"[^\w\-.]+", "_", base)
+
+
+def _prepare_image_loras(loras):
+    """准备生图 LoRA 到 ComfyUI/models/loras/，支持 hf / url / local / file 四种来源（带本地缓存）。"""
+    if not loras:
+        return []
+    if not isinstance(loras, list):
+        raise ValueError("loras 需为数组")
+    os.makedirs(CUI_LORAS, exist_ok=True)
+    os.makedirs(LORA_CACHE, exist_ok=True)
+    resolved = []
+    for idx, item in enumerate(loras):
+        if not isinstance(item, dict):
+            raise ValueError(f"loras[{idx}] 需为对象")
+        kind = (item.get("kind") or "file").strip().lower()
+        strength = float(item.get("strength", 0.8))
+        target = _safe_lora_filename(item.get("name") or item.get("file") or "")
+        link_path = os.path.join(CUI_LORAS, target)
+        src_label = item.get("src") or target
+
+        if DRYRUN:
+            resolved.append({"name": target, "strength": strength, "src": src_label, "kind": kind})
+            continue
+
+        if os.path.isfile(link_path) and os.path.getsize(link_path) > 0:
+            log(f"[lora] cache hit: {target}")
+        elif kind == "hf":
+            repo = (item.get("repo") or "").strip()
+            rel_file = (item.get("file") or "").strip()
+            if not repo or not rel_file:
+                raise ValueError(f"loras[{idx}] hf 来源缺少 repo/file")
+            from huggingface_hub import hf_hub_download
+            real_path = None
+            for attempt in range(1, 4):
+                try:
+                    real_path = hf_hub_download(repo_id=repo, filename=rel_file, local_dir=LORA_CACHE)
+                    break
+                except Exception as e:
+                    if attempt == 3:
+                        raise RuntimeError(f"下载 HF LoRA 失败 ({repo}:{rel_file}): {e}")
+                    log(f"[lora] retry {attempt}/3 hf:{repo}:{rel_file}: {e}")
+                    time.sleep(3 * attempt)
+            if os.path.lexists(link_path):
+                os.unlink(link_path)
+            os.symlink(real_path, link_path)
+            sz_mb = os.path.getsize(real_path) / (1024 * 1024)
+            log(f"[lora] linked hf:{repo}:{rel_file} -> {target} ({sz_mb:.1f} MB)")
+        elif kind == "url":
+            u = (item.get("url") or "").strip()
+            if not (u.startswith("http://") or u.startswith("https://")):
+                raise ValueError(f"loras[{idx}] 非法 url: {u!r}")
+            real_path = os.path.join(LORA_CACHE, target)
+            tmp_path = real_path + ".part"
+            for attempt in range(1, 4):
+                try:
+                    req = urllib.request.Request(u, headers={"User-Agent": "h3ctl/1.0"})
+                    with urllib.request.urlopen(req, timeout=300) as resp, open(tmp_path, "wb") as fo:
+                        shutil.copyfileobj(resp, fo)
+                    os.replace(tmp_path, real_path)
+                    break
+                except Exception as e:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+                    if attempt == 3:
+                        raise RuntimeError(f"下载 URL LoRA 失败 ({u}): {e}")
+                    log(f"[lora] retry {attempt}/3 {u}: {e}")
+                    time.sleep(3 * attempt)
+            if os.path.lexists(link_path):
+                os.unlink(link_path)
+            os.symlink(real_path, link_path)
+            sz_mb = os.path.getsize(real_path) / (1024 * 1024)
+            log(f"[lora] linked url -> {target} ({sz_mb:.1f} MB)")
+        elif kind in ("local", "file"):
+            raise ValueError(f"远端缺少 LoRA 文件 {target} (请确认已上传或存在于 {CUI_LORAS})")
+        else:
+            raise ValueError(f"不支持的 LoRA 来源类型: {kind!r}")
+
+        resolved.append({"name": target, "strength": strength, "src": src_label, "kind": kind})
+    return resolved
+
+
+def _apply_image_loras(wf, loras):
+    """在 UNETLoader 与其下游 model 消费节点之间动态串联 LoraLoaderModelOnly（通吃 zimage/qwen21t/h3image）。"""
+    if not loras:
+        return
+    unet_id = next((nid for nid, node in wf.items() if node.get("class_type") == "UNETLoader"), None)
+    if not unet_id:
+        raise ValueError("当前生图工作流未找到 UNETLoader 节点，无法挂载 LoRA")
+    orig_ref = [unet_id, 0]
+    prev_ref = orig_ref
+    chain_ids = set()
+    for li, lr in enumerate(loras, 1):
+        nid = f"lora_{li}"
+        wf[nid] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {
+                "model": prev_ref,
+                "lora_name": lr["name"],
+                "strength_model": float(lr.get("strength", 0.8)),
+            },
+        }
+        prev_ref = [nid, 0]
+        chain_ids.add(nid)
+    for nid, node in wf.items():
+        if nid in chain_ids:
+            continue
+        inputs = node.get("inputs") or {}
+        if inputs.get("model") == orig_ref:
+            inputs["model"] = prev_ref
+
+
+def _prepare_upscale_model(up_cfg):
+    """准备图片超分模型到 ComfyUI/models/upscale_models/，默认 Kim2091/UltraSharp:4x-UltraSharp.safetensors。"""
+    cfg = up_cfg if isinstance(up_cfg, dict) else {}
+    kind = (cfg.get("kind") or "hf").strip().lower()
+    repo = (cfg.get("repo") or "Kim2091/UltraSharp").strip()
+    rel_file = (cfg.get("file") or "4x-UltraSharp.safetensors").strip()
+    target = _safe_lora_filename(cfg.get("name") or os.path.basename(rel_file))
+    if DRYRUN:
+        return target
+    os.makedirs(CUI_UPSCALE_MODELS, exist_ok=True)
+    cache_dir = os.path.join(LORA_CACHE, "upscale")
+    os.makedirs(cache_dir, exist_ok=True)
+    link_path = os.path.join(CUI_UPSCALE_MODELS, target)
+    if os.path.isfile(link_path) and os.path.getsize(link_path) > 0:
+        log(f"[iupscale] model cache hit: {target}")
+        return target
+    if kind == "hf":
+        from huggingface_hub import hf_hub_download
+        real_path = None
+        for attempt in range(1, 4):
+            try:
+                real_path = hf_hub_download(repo_id=repo, filename=rel_file, local_dir=cache_dir)
+                break
+            except Exception as e:
+                if attempt == 3:
+                    raise RuntimeError(f"下载超分模型失败 ({repo}:{rel_file}): {e}")
+                log(f"[iupscale] retry {attempt}/3 hf:{repo}:{rel_file}: {e}")
+                time.sleep(3 * attempt)
+        if os.path.lexists(link_path):
+            os.unlink(link_path)
+        os.symlink(real_path, link_path)
+        sz_mb = os.path.getsize(real_path) / (1024 * 1024)
+        log(f"[iupscale] linked hf:{repo}:{rel_file} -> {target} ({sz_mb:.1f} MB)")
+        return target
+    if kind == "file":
+        raise ValueError(f"远端缺少超分模型 {target} (请确认存在于 {CUI_UPSCALE_MODELS})")
+    raise ValueError(f"不支持的超分模型来源: {kind!r}")
+
+
+def _apply_image_upscale(wf, scale, model_name):
+    """在 SaveImage 前动态插入 UpscaleModelLoader + ImageUpscaleWithModel (+ 2x 时 Lanczos 0.5x 下采样)。"""
+    scale = int(scale or 0)
+    if scale not in (2, 4):
+        raise ValueError(f"图片超分倍率仅支持 2 或 4，收到 {scale}")
+    save_id = next((nid for nid, node in wf.items() if node.get("class_type") == "SaveImage"), None)
+    if not save_id:
+        raise ValueError("当前工作流未找到 SaveImage 节点，无法挂载图片超分")
+    orig_img = wf[save_id]["inputs"]["images"]
+    wf["up_loader"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": model_name}}
+    wf["up_run"] = {
+        "class_type": "ImageUpscaleWithModel",
+        "inputs": {"upscale_model": ["up_loader", 0], "image": orig_img},
+    }
+    if scale == 2:
+        wf["up_down"] = {
+            "class_type": "ImageScaleBy",
+            "inputs": {"image": ["up_run", 0], "upscale_method": "lanczos", "scale_by": 0.5},
+        }
+        wf[save_id]["inputs"]["images"] = ["up_down", 0]
+    else:
+        wf[save_id]["inputs"]["images"] = ["up_run", 0]
+
+
+def submit_image_upscale(spec):
+    """已有图片独立超分（mode=iupscale）：LoadImage -> ImageUpscaleWithModel -> [ImageScaleBy 0.5] -> SaveImage。"""
+    refs = spec.get("references") or []
+    if not refs or not refs[0].get("path"):
+        raise ValueError("iupscale 需要 1 张源图(--ref 原图.png=image)")
+    scale = int(spec.get("upscale") or 2)
+    model_name = _prepare_upscale_model(spec.get("upscale_model"))
+    job = {"id": new_job_id(), "mode": "iupscale", "prompt": "",
+           "seed": int(spec.get("seed", 42)), "seconds": 0,
+           "width": spec.get("width"), "height": spec.get("height"),
+           "name": (spec.get("name") or "").strip() or None,
+           "upscale": scale, "upscale_model": model_name,
+           "state": "queued", "submitted_at": now_iso(),
+           "started_at": None, "finished_at": None, "elapsed_s": None,
+           "progress": None, "error": None, "outputs": [],
+           "prompt_id": None, "cancel_requested": False}
+    job["_outdir"] = re.sub(r"[^\w\-.]+", "_", job["name"] or job["id"])
+    wf = {
+        "4": {"class_type": "LoadImage", "inputs": {"image": refs[0]["path"]}},
+        "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": f"H3/{job['_outdir']}", "images": ["4", 0]}},
+    }
+    _apply_image_upscale(wf, scale, model_name)
+    st, resp = comfy_json("/prompt", {"prompt": wf, "client_id": job["id"]}, timeout=30)
+    if st != 200 or not isinstance(resp, dict) or not resp.get("prompt_id"):
+        err = (json.dumps(resp, ensure_ascii=False)[:600] if resp else f"HTTP {st}")
+        raise RuntimeError(f"ComfyUI 提交失败: {err}")
+    job["prompt_id"] = resp["prompt_id"]
+    JOBS[job["id"]] = job
+    with ST_LOCK:
+        STATE["jobs"][job["id"]] = job
+        _write_session_locked()
+    emit("job_queued", job_id=job["id"], mode="iupscale", prompt=f"upscale {scale}x ({model_name})")
+    return job
+
+
 def submit_job(spec):
     mode = spec.get("mode", "t2v")
     if mode == "upscale":
         return submit_upscale(spec)
+    if mode == "iupscale":
+        return submit_image_upscale(spec)
     recipe = (spec.get("recipe") or "").strip()
     key = f"{mode}@{recipe}" if recipe else mode
     tbl = _profile_templates()
@@ -656,6 +878,18 @@ def submit_job(spec):
             for nid, k in drop_links:
                 if nid in wf:
                     wf[nid]["inputs"].pop(k, None)
+
+    if mode in ("t2i", "edit") and spec.get("loras"):
+        img_loras = _prepare_image_loras(spec["loras"])
+        _apply_image_loras(wf, img_loras)
+        job["loras"] = [{"src": lr["src"], "name": lr["name"], "strength": lr["strength"]} for lr in img_loras]
+
+    if mode in ("t2i", "edit") and spec.get("upscale"):
+        up_scale = int(spec["upscale"])
+        up_model = _prepare_upscale_model(spec.get("upscale_model"))
+        _apply_image_upscale(wf, up_scale, up_model)
+        job["upscale"] = up_scale
+        job["upscale_model"] = up_model
 
     st, resp = comfy_json("/prompt", {"prompt": wf, "client_id": job["id"]}, timeout=30)
     if st != 200 or not isinstance(resp, dict) or not resp.get("prompt_id"):
@@ -844,6 +1078,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, data, ctype=ctype)
         if path == "/events":
             return self._sse(int((qs.get("since") or ["0"])[0]))
+        if path == "/lora_exists":
+            raw_name = (qs.get("name") or [""])[0]
+            try:
+                safe = _safe_lora_filename(raw_name)
+            except ValueError as e:
+                return self._err(400, str(e))
+            p = os.path.join(CUI_LORAS, safe)
+            exists = os.path.isfile(p) and os.path.getsize(p) > 0
+            return self._send(200, {"ok": True, "exists": exists, "name": safe,
+                                    "bytes": os.path.getsize(p) if exists else 0})
         return self._err(404, f"unknown path {path}")
 
     def _view_size(self, o):
@@ -923,17 +1167,34 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "acted": acted})
         if path == "/upload":
             name = os.path.basename((qs.get("name") or [""])[0])
+            kind = ((qs.get("kind") or ["input"])[0] or "input").strip().lower()
             if not name:
                 return self._err(400, "需要 ?name=<文件名>")
             length = int(self.headers.get("Content-Length") or 0)
-            if length <= 0 or length > 200 << 20:
+            max_len = (1536 << 20) if kind == "lora" else (200 << 20)
+            if length <= 0 or length > max_len:
                 return self._err(400, f"body 大小异常: {length}")
-            os.makedirs(CUI_INPUT, exist_ok=True)
-            dst = os.path.join(CUI_INPUT, re.sub(r"[^\w\-.]+", "_", name))
-            body = self.rfile.read(length)  # 按 Content-Length 精确读（keep-alive 无 EOF）
-            with open(dst, "wb") as f:
-                f.write(body)
-            return self._send(200, {"ok": True, "path": os.path.basename(dst),
+            dst_dir = CUI_LORAS if kind == "lora" else CUI_INPUT
+            os.makedirs(dst_dir, exist_ok=True)
+            dst = os.path.join(dst_dir, re.sub(r"[^\w\-.]+", "_", name))
+            tmp = dst + ".part"
+            rem = length
+            try:
+                with open(tmp, "wb") as f:
+                    while rem > 0:
+                        chunk = self.rfile.read(min(rem, 1 << 20))
+                        if not chunk:
+                            raise IOError(f"上传流提前断开(剩余 {rem}B)")
+                        f.write(chunk)
+                        rem -= len(chunk)
+                os.replace(tmp, dst)
+            except Exception as e:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                return self._err(500, f"写入失败: {e}")
+            return self._send(200, {"ok": True, "kind": kind, "path": os.path.basename(dst),
                                     "bytes": os.path.getsize(dst)})
         return self._err(404, f"unknown path {path}")
 

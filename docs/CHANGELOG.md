@@ -7,6 +7,19 @@
 
 # Changelog
 
+## [未发布] — Colab 生图对齐 LoRA + 双平台生图超分（2×/4×）
+
+- **Colab 生图对齐多 LoRA**（`h3ctl/internal/colab/gen.go`、`runtime/colab/h3api.py`）：
+  - `h3ctl gen --mode t2i|edit` 支持可重复 `--lora`（对齐 Kaggle 语法：`hf:owner/repo:file[@0.8]` / `https://...[@0.8]` / 本地 `.safetensors` 按 SHA1 前 8 位去重流式上传 / 远端已有文件名），并保持视频线原有 `--lora` 兼容；
+  - `h3api.py` 新增 `GET /lora_exists`、流式分块 `POST /upload?kind=lora`（上限 1.5 GB）、下载缓存软链及 `UNETLoader → LoraLoaderModelOnly` 动态串联（通吃 `zimage`/`qwen21t`/`h3image`）。
+- **双平台生图超分（Image Upscale）**（`h3ctl/internal/colab/gen.go`、`h3ctl/internal/kaggle/kaggle_image.go`、`runtime/colab/h3api.py`）：
+  - ComfyUI 原生 `UpscaleModelLoader → ImageUpscaleWithModel → [ImageScaleBy 0.5 lanczos]` 动态串联，默认 `Kim2091/UltraSharp:4x-UltraSharp.safetensors`（~67 MB，支持 `--upscale-model hf:owner/repo:file`）；
+  - Colab 支持 `--upscale 2x|4x` 生图内联超分与 `--mode iupscale --ref 图=image` 已有图片独立超分；Kaggle 支持 `--upscale 2x|4x` 与 `--mode upscale`（纯超分自动跳过 20 GB 主模型）；
+  - 顺手修复生图模式入队日志多余 `seconds=5` 及 `.pth` 模型后缀白名单问题。
+- **Colab T4 实机验证通过（2026-12-03 · 会话 `zimg`，全程 0.84 CU）**：
+  - Stage 5（3/3）：与 Kaggle 同参产出像素级一致，162.2 MB HF LoRA 首次下载 3s，二次提交命中 `[lora] cache hit` 零重复下载；
+  - Stage 6（2/2）：已有图片独立 2× 超分（1024→2048）端到端 **28s**，生图 + LoRA + 2× 内联超分一条龙 **2m28s**；代表 2K 样图归档至 `samples/zimage/`。
+
 ## [0.3.2] - 2026-12-03
 
 ### Agent Skill 全面适配 `npx skills` 一键自包含安装

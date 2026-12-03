@@ -8,7 +8,7 @@
 | 功能 | Google Colab | Kaggle T4×2（0 CU · 45h/周） |
 |---|---|---|
 | **生视频** | ✅ `h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` |
-| **生图** | ✅ `qwen21t` × L4 / `zimage` × T4 / `h3image` × A100<br>入口 `h3ctl gen --mode t2i\|edit` | ✅ 无头 ComfyUI：`zimage`（单卡 **32s/张** · 双卡 **~25s/张** · **LoRA 36–40s/张**）/ `qwen21t`（待冒烟）<br>入口 `h3ctl kaggle image` |
+| **生图** | ✅ `qwen21t` × L4 / `zimage` × T4 / `h3image` × A100（**多 `--lora` + `--upscale 2x\|4x` 均已实机通过**）<br>入口 `h3ctl gen --mode t2i\|edit\|iupscale` | ✅ 无头 ComfyUI：`zimage`（单卡 **32s/张** · 双卡 **~25s/张** · **LoRA 36–40s/张** · **支持 `--upscale 2x\|4x`**）/ `qwen21t`（待冒烟）<br>入口 `h3ctl kaggle image` |
 | **视频超分** | ✅ **主力方案已定**：`vsr` × **L4 FP8（9m53s/124帧全片, CU≈0.52）**；T4 仅兼容兜底<br>入口 `h3ctl upscale` | 🟡 未评估<br>T4 `sm_75` 兼容与配额代价未知 |
 
 图例：✅ 可用 · 🟡 规划/未评估 · ⛔ 不可用。
@@ -34,7 +34,7 @@
 ### Colab · 生图
 
 - 档案：`zimage`（T4，最便宜，~53s/张）、`qwen21t`（L4，中文文字/透明 RGBA/多参考/局部编辑，~21s/张）、`h3image`（A100，H3 全模态，~16s/张）。
-- 命令：`h3ctl up <档案> [会话]` → `h3ctl gen --mode t2i|edit …`。
+- 命令：`h3ctl up <档案> [会话]` → `h3ctl gen --mode t2i|edit [--lora hf:repo:file[@0.8] | https://...[@0.8] | /local/file.safetensors[@0.8]] [--upscale 2x|4x] …`（支持可重复多 LoRA 叠加与 2×/4× 内联超分；已有图片独立超分用 `--mode iupscale --ref 原图.png=image --upscale 2x|4x`，默认 `4x-UltraSharp`，T4 实测 1024→2048 仅 **28s**）。
 - 成本：~0.01–0.02 CU/张（qwen21t/zimage），L4 性价比最高。
 
 ### Colab · 生视频

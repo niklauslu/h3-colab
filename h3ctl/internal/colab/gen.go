@@ -4,6 +4,8 @@ package colab
 // 契约(h3api 外壳): /health → /upload → POST /generate → GET /status 轮询 → /result → /files 下载。
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"io"
@@ -11,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +22,16 @@ import (
 	"github.com/niklauslu/h3-colab/h3ctl/internal/jsonx"
 	"github.com/niklauslu/h3-colab/h3ctl/internal/logx"
 )
+
+type colabLoraSpec struct {
+	Src      string  `json:"src"`
+	Kind     string  `json:"kind"`           // hf | url | local | file
+	Repo     string  `json:"repo,omitempty"` // hf: owner/repo
+	File     string  `json:"file,omitempty"` // hf 相对路径; local 本地路径(不随 spec 发送时也可留存)
+	URL      string  `json:"url,omitempty"`  // url 来源
+	Name     string  `json:"name"`           // VM ComfyUI/models/loras/ 目标文件名
+	Strength float64 `json:"strength"`
+}
 
 func HTTPReq(method, path string, port int, body []byte, ctype string, timeout time.Duration) (int, []byte, error) {
 	u := fmt.Sprintf("http://127.0.0.1:%d%s", port, path)
@@ -61,12 +74,216 @@ func uploadForGen(port int, local string) (string, error) {
 	return p, nil
 }
 
+func colabLoraUniqueName(key, rawBase string) string {
+	h := sha1.Sum([]byte(key))
+	prefix := hex.EncodeToString(h[:4])
+	base := strings.TrimSpace(filepath.Base(rawBase))
+	if base == "" || base == "." || base == "/" {
+		base = "lora.safetensors"
+	}
+	ext := strings.ToLower(filepath.Ext(base))
+	if ext != ".safetensors" && ext != ".pt" && ext != ".pth" && ext != ".ckpt" && ext != ".bin" {
+		base += ".safetensors"
+	}
+	var sb strings.Builder
+	for _, r := range base {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+			sb.WriteRune(r)
+		} else {
+			sb.WriteByte('_')
+		}
+	}
+	return prefix + "__" + sb.String()
+}
+
+func fileSHA1Hex8(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha1.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)[:4]), nil
+}
+
+// parseColabLoraSpec — 解析 Colab 生图 LoRA 声明(对齐 Kaggle 语法):
+//   - hf:owner/repo:path/to/file.safetensors[@0.8]
+//   - https://.../file.safetensors[@0.8]
+//   - /local/path/to/file.safetensors[@0.8] (按文件内容 SHA1 去重上传到 VM models/loras/)
+//   - existing_on_vm.safetensors[@0.8] (直接引用 VM models/loras/ 已有文件名)
+func parseColabLoraSpec(raw string, defaultStrength float64) (colabLoraSpec, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return colabLoraSpec{}, fmt.Errorf("LoRA 来源不能为空")
+	}
+	strength := defaultStrength
+	if idx := strings.LastIndex(s, "@"); idx > 0 && idx < len(s)-1 {
+		if v, err := strconv.ParseFloat(strings.TrimSpace(s[idx+1:]), 64); err == nil {
+			strength = v
+			s = strings.TrimSpace(s[:idx])
+		}
+	}
+	sp := colabLoraSpec{Src: s, Strength: strength}
+	switch {
+	case strings.HasPrefix(s, "ds:"):
+		return sp, fmt.Errorf("Colab 不支持 Kaggle Dataset 语法 %q，请改用 hf:owner/repo:file、https://... 或本地 .safetensors 路径", raw)
+	case strings.HasPrefix(s, "hf:"):
+		rest := strings.TrimPrefix(s, "hf:")
+		parts := strings.SplitN(rest, ":", 2)
+		if len(parts) != 2 || !strings.Contains(parts[0], "/") || strings.TrimSpace(parts[1]) == "" {
+			return sp, fmt.Errorf("hf 格式应为 hf:owner/repo:path/to/lora.safetensors，收到 %q", raw)
+		}
+		sp.Kind = "hf"
+		sp.Repo = strings.TrimSpace(parts[0])
+		sp.File = strings.TrimSpace(parts[1])
+		sp.Name = colabLoraUniqueName("hf:"+sp.Repo+":"+sp.File, sp.File)
+		return sp, nil
+	case strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://"):
+		u, err := url.Parse(s)
+		if err != nil || u.Host == "" {
+			return sp, fmt.Errorf("非法 URL: %q", raw)
+		}
+		sp.Kind = "url"
+		sp.URL = s
+		base := filepath.Base(u.Path)
+		if base == "" || base == "/" || base == "." {
+			base = "lora.safetensors"
+		}
+		sp.Name = colabLoraUniqueName("url:"+s, base)
+		return sp, nil
+	default:
+		p := s
+		if strings.HasPrefix(p, "~/") {
+			if home, err := os.UserHomeDir(); err == nil {
+				p = filepath.Join(home, p[2:])
+			}
+		}
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			abs, err := filepath.Abs(p)
+			if err != nil {
+				return sp, err
+			}
+			hash8, err := fileSHA1Hex8(abs)
+			if err != nil {
+				return sp, fmt.Errorf("读取本地 LoRA 失败 %s: %w", abs, err)
+			}
+			base := filepath.Base(abs)
+			var sb strings.Builder
+			for _, r := range base {
+				if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+					sb.WriteRune(r)
+				} else {
+					sb.WriteByte('_')
+				}
+			}
+			sp.Kind = "local"
+			sp.File = abs
+			sp.Name = hash8 + "__" + sb.String()
+			return sp, nil
+		}
+		// 包含路径分隔符但本地不存在 → 明确报错; 否则视作远端 models/loras/ 已有文件名
+		if strings.ContainsAny(s, "/\\") || strings.HasPrefix(s, ".") {
+			return sp, fmt.Errorf("本地 LoRA 文件不存在: %s", s)
+		}
+		sp.Kind = "file"
+		sp.Name = s
+		return sp, nil
+	}
+}
+
+func uploadLoraForGen(port int, sp colabLoraSpec) error {
+	// 先查远端是否已按内容哈希缓存，命中则跳过上传
+	st, data, err := HTTPReq("GET", "/lora_exists?name="+url.QueryEscape(sp.Name), port, nil, "", 15*time.Second)
+	if err == nil && st == 200 && strings.Contains(string(data), `"exists":true`) || (err == nil && st == 200 && strings.Contains(string(data), `"exists": true`)) {
+		logx.Infof("生成", "LoRA 远端已缓存(跳过上传): %s", sp.Name)
+		return nil
+	}
+	f, err := os.Open(sp.File)
+	if err != nil {
+		return fmt.Errorf("打开本地 LoRA 失败 %s: %w", sp.File, err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	u := fmt.Sprintf("http://127.0.0.1:%d/upload?kind=lora&name=%s", port, url.QueryEscape(sp.Name))
+	req, err := http.NewRequest("POST", u, f)
+	if err != nil {
+		return err
+	}
+	req.ContentLength = fi.Size()
+	req.Header.Set("Content-Type", "application/octet-stream")
+	logx.Startf("生成", "上传本地 LoRA %s → %s (%.1f MB)…", filepath.Base(sp.File), sp.Name, float64(fi.Size())/(1024*1024))
+	cl := &http.Client{Timeout: 15 * time.Minute}
+	resp, err := cl.Do(req)
+	if err != nil {
+		return fmt.Errorf("上传 LoRA 失败: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("上传 LoRA 被拒(%d): %s", resp.StatusCode, cliutil.Truncate(body))
+	}
+	logx.Okf("生成", "LoRA 上传完成 → %s (%.1f MB)", sp.Name, float64(fi.Size())/(1024*1024))
+	return nil
+}
+
+func parseImageUpscaleSpec(scaleRaw, modelRaw string) (int, map[string]string, error) {
+	s := strings.ToLower(strings.TrimSpace(scaleRaw))
+	if s == "" {
+		return 0, nil, nil
+	}
+	var scale int
+	switch s {
+	case "2", "2x":
+		scale = 2
+	case "4", "4x":
+		scale = 4
+	default:
+		return 0, nil, fmt.Errorf("--upscale 仅支持 2x|4x，收到 %q", scaleRaw)
+	}
+	m := strings.TrimSpace(modelRaw)
+	if m == "" || strings.EqualFold(m, "4x-ultrasharp") {
+		return scale, map[string]string{
+			"kind": "hf",
+			"repo": "Kim2091/UltraSharp",
+			"file": "4x-UltraSharp.safetensors",
+			"name": "4x-UltraSharp.safetensors",
+		}, nil
+	}
+	if strings.HasPrefix(m, "hf:") {
+		rest := strings.TrimPrefix(m, "hf:")
+		parts := strings.SplitN(rest, ":", 2)
+		if len(parts) != 2 || !strings.Contains(parts[0], "/") || strings.TrimSpace(parts[1]) == "" {
+			return 0, nil, fmt.Errorf("--upscale-model hf 格式应为 hf:owner/repo:file，收到 %q", modelRaw)
+		}
+		repo, file := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		return scale, map[string]string{
+			"kind": "hf",
+			"repo": repo,
+			"file": file,
+			"name": colabLoraUniqueName("up:"+repo+":"+file, file),
+		}, nil
+	}
+	return scale, map[string]string{
+		"kind": "file",
+		"name": m,
+	}, nil
+}
+
 func CmdGen(args []string) error {
 	fs := flag.NewFlagSet("gen", flag.ExitOnError)
-	mode := fs.String("mode", "t2v", "t2v|fl2v|ref2v|t2i|edit")
+	mode := fs.String("mode", "t2v", "t2v|fl2v|ref2v|t2i|edit|iupscale")
 	recipe := fs.String("recipe", "", "配方变体(如 pika; 空=档案默认)")
-	loraName := fs.String("lora", "", "LoRA 文件名覆盖(turbo fl2v 切 4步/8步)")
-	prompt := fs.String("prompt", "", "提示词(必填)")
+	var loras cliutil.StrSlice
+	fs.Var(&loras, "lora", "LoRA 权重(可重复): 生图支持 hf:repo:file[@0.8] | https://...[@0.8] | /local/file.safetensors[@0.8] | 远端文件名[@0.8]; 视频 turbo fl2v 传文件名切 4步/8步")
+	upscaleFlag := fs.String("upscale", "", "生图/图片超分倍率: 2x|4x (仅 t2i|edit|iupscale 生效; iupscale 默认 2x)")
+	upscaleModel := fs.String("upscale-model", "4x-UltraSharp", "图片超分模型: 4x-UltraSharp | hf:owner/repo:file | 远端文件名")
+	prompt := fs.String("prompt", "", "提示词(iupscale 外必填)")
 	seed := fs.Int64("seed", 42, "种子")
 	seconds := fs.Float64("seconds", 5, "时长 3~15s")
 	width := fs.Int("width", 0, "宽(默认模板值)")
@@ -77,19 +294,53 @@ func CmdGen(args []string) error {
 	pollSec := fs.Float64("poll", 5, "轮询间隔(s)")
 	timeout := fs.Float64("timeout", 3600, "等待上限(s)")
 	steps := fs.Int("steps", 0, "步数(0=模板默认; TaoMate 实验档: 基线 8 / tao 3)")
-	loraStrength := fs.Float64("lora-strength", 1.0, "LoRA 强度(TaoMate A/B: 基线 0 / tao 1)")
+	loraStrength := fs.Float64("lora-strength", 1.0, "LoRA 默认强度(生图不传默认 0.8; TaoMate A/B: 基线 0 / tao 1)")
 	dumpJSON := fs.Bool("json", false, "结束时打印完整 job JSON")
 	var keyframes, refs cliutil.StrSlice
 	fs.Var(&keyframes, "keyframe", "fl2v: 路径=0|-1, 可重复")
-	fs.Var(&refs, "ref", "ref2v: 路径=image|video|audio, 可重复")
+	fs.Var(&refs, "ref", "ref2v/edit/iupscale: 路径=image|video|audio, 可重复")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if err := cliutil.GuardPositional(fs, 0); err != nil {
 		return err
 	}
-	if *prompt == "" {
+	isImgMode := *mode == "t2i" || *mode == "edit"
+	isImgUpscale := *mode == "iupscale"
+	if !isImgUpscale && *prompt == "" {
 		return fmt.Errorf("--prompt 必填")
+	}
+	if isImgUpscale && strings.TrimSpace(*upscaleFlag) == "" {
+		*upscaleFlag = "2x"
+	}
+	upScale, upModelCfg, err := parseImageUpscaleSpec(*upscaleFlag, *upscaleModel)
+	if err != nil {
+		return err
+	}
+	if upScale > 0 && !isImgMode && !isImgUpscale {
+		return fmt.Errorf("--upscale 仅支持生图/图片超分模式(t2i|edit|iupscale)，视频超分请用 h3ctl upscale")
+	}
+	loraStrengthExplicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "lora-strength" {
+			loraStrengthExplicit = true
+		}
+	})
+	var imgLoras []colabLoraSpec
+	if isImgMode && len(loras) > 0 {
+		defStrength := 0.8
+		if loraStrengthExplicit {
+			defStrength = *loraStrength
+		}
+		for _, raw := range loras {
+			sp, err := parseColabLoraSpec(raw, defStrength)
+			if err != nil {
+				return fmt.Errorf("--lora %q 解析失败: %w", raw, err)
+			}
+			imgLoras = append(imgLoras, sp)
+		}
+	} else if !isImgMode && len(loras) > 1 {
+		return fmt.Errorf("模式 %s 仅支持单个 --lora 文件名覆盖", *mode)
 	}
 
 	// 0) 就绪检查
@@ -146,6 +397,9 @@ func CmdGen(args []string) error {
 	if *mode == "edit" && len(rfs) > 2 {
 		return fmt.Errorf("edit 模式最多 2 张(--ref 画布=image 可再加 --ref 材料=image; qwen21t 用 <image2> 引用)")
 	}
+	if isImgUpscale && len(rfs) != 1 {
+		return fmt.Errorf("iupscale 模式需要 1 张源图: --ref 原图.png=image")
+	}
 	spec := map[string]any{"mode": *mode, "prompt": *prompt, "seed": *seed,
 		"seconds": *seconds, "name": *name}
 	if *width > 0 {
@@ -163,19 +417,36 @@ func CmdGen(args []string) error {
 	if *steps > 0 {
 		spec["steps"] = *steps
 	}
-	if *loraStrength != 1.0 {
+	if *loraStrength != 1.0 && !isImgMode {
 		spec["lora_strength"] = *loraStrength
 	}
 	if *recipe != "" {
 		spec["recipe"] = *recipe
 	}
-	if *loraName != "" {
-		spec["lora"] = *loraName
+	if isImgMode && len(imgLoras) > 0 {
+		for _, sp := range imgLoras {
+			if sp.Kind == "local" {
+				if err := uploadLoraForGen(*port, sp); err != nil {
+					return err
+				}
+			}
+		}
+		spec["loras"] = imgLoras
+	} else if !isImgMode && !isImgUpscale && len(loras) == 1 {
+		spec["lora"] = loras[0]
+	}
+	if upScale > 0 {
+		spec["upscale"] = upScale
+		spec["upscale_model"] = upModelCfg
 	}
 
 	// 2) 提交
+	submitTimeout := 60 * time.Second
+	if len(imgLoras) > 0 || upScale > 0 {
+		submitTimeout = 5 * time.Minute // 首次拉取 LoRA/超分模型时预留下载时间
+	}
 	body := jsonx.Marshal(spec)
-	st, data, err = HTTPReq("POST", "/generate", *port, body, "application/json", 60*time.Second)
+	st, data, err = HTTPReq("POST", "/generate", *port, body, "application/json", submitTimeout)
 	if err != nil {
 		return err
 	}
@@ -183,7 +454,18 @@ func CmdGen(args []string) error {
 		return fmt.Errorf("提交被拒(%d): %s", st, cliutil.Truncate(data))
 	}
 	jid := jsonx.String(string(data), "job_id")
-	logx.Startf("生成", "已入队 %s (mode=%s seed=%d seconds=%g)", jid, *mode, *seed, *seconds)
+	if isImgMode || isImgUpscale {
+		extra := ""
+		if len(imgLoras) > 0 {
+			extra += fmt.Sprintf(" loras=%d", len(imgLoras))
+		}
+		if upScale > 0 {
+			extra += fmt.Sprintf(" upscale=%dx", upScale)
+		}
+		logx.Startf("生成", "已入队 %s (mode=%s seed=%d%s)", jid, *mode, *seed, extra)
+	} else {
+		logx.Startf("生成", "已入队 %s (mode=%s seed=%d seconds=%g)", jid, *mode, *seed, *seconds)
+	}
 
 	// 3) 轮询 /status(agent 主契约)
 	t0 := time.Now()

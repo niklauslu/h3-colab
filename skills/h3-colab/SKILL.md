@@ -47,7 +47,7 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 1. **读状态**：`h3ctl stations`（档案×机型）、`colab usage` 或 `h3ctl kaggle quota`（配额）、`h3ctl status <会话>`（VM/外壳/队列/隧道）。
 2. **选能力**：按上表定位平台与档案；不确定就先问用户，不要猜机型。
 3. **拉起/加载**（Colab 线）：`h3ctl up <档案> <会话>`（裸 VM + 按需加载）或 `h3ctl load <档案> <会话>`（热切换）。
-4. **执行**：视频 `h3ctl gen --mode t2v --prompt "…" --seed 42 --name demo`；生图 `h3ctl gen --mode t2i --prompt "…"`；超分见下节；Kaggle 用 `h3ctl kaggle gen|image`。
+4. **执行**：视频 `h3ctl gen --mode t2v --prompt "…" --seed 42 --name demo`；生图 `h3ctl gen --mode t2i --prompt "…" [--lora hf:repo:file[@0.8] | /local.safetensors[@0.8]]`；超分见下节；Kaggle 用 `h3ctl kaggle gen|image`。
 5. **观测/交付**：`h3ctl status <会话>` / `h3ctl logs -n 30 <会话>` / `h3ctl dashboard`；产物落在 `h3ctl config get output_dir` 下的 `<name>_<时间戳>/`（支持 `--out` 覆盖），取走后按需 `h3ctl clean --outputs`。
 6. **仓库记录（仅在维护 `h3-colab` 本仓库时适用）**：实测数据回写 `docs/data/test-log.md` 或 `docs/data/vsr-benchmark.md`，精选样片归档 `samples/`，能力变化同步 `docs/CAPABILITIES.md`。
 
@@ -82,7 +82,7 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 
 ## 关键契约速查
 
-- `h3ctl gen --mode t2v|fl2v|ref2v|t2i|edit`；时长自动对齐官方帧格点 `17k+5`（3–15s）；`ref2v` 1–3 张参考、`edit` 1–2 张；提示词推荐 `subject_definitions:` + `<Picture N>`。
+- `h3ctl gen --mode t2v|fl2v|ref2v|t2i|edit|iupscale`；时长自动对齐官方帧格点 `17k+5`（3–15s）；`ref2v` 1–3 张参考、`edit` 1–2 张；生图模式（`t2i|edit`）支持可重复 `--lora`（`hf:` / `https://` / 本地 `.safetensors` 按 SHA1 去重上传 / 远端已有文件名）与内联超分 `--upscale 2x|4x`（默认 `4x-UltraSharp`），已有图片独立超分用 `--mode iupscale --ref 原图.png=image --upscale 2x|4x`，与 `h3ctl kaggle image --lora/--upscale/--mode upscale` 语法对齐；提示词推荐 `subject_definitions:` + `<Picture N>`。
 - `h3ctl upscale` 走 `mode=upscale` 独立引擎（已内嵌于 `h3ctl` 的 `vsr_engine.py`），**不经 ComfyUI `/prompt`**；产物复用 `/result` + `/files` 下载链路。
 - 看板 `/api/state.capabilities` 六格：colab/kaggle × video/image/vsr；`capability` 由 `mode` 推导，前端只读筛选。
 - 参考图顺序即 `<Picture 1..3>`，人物板在前、场景板在后是实测稳定写法。

@@ -40,9 +40,10 @@ type kaggleLoraSpec struct {
 }
 
 type kaggleWeightFile struct {
-	Src    string `json:"src"`    // HF 仓库内相对路径
-	Subdir string `json:"subdir"` // ComfyUI/models/<subdir>
-	Target string `json:"target"` // workflow 引用的文件名(含前缀)
+	Repo   string `json:"repo,omitempty"` // 可选独立 HF 仓库(空则用 profile 默认 HF_REPO)
+	Src    string `json:"src"`            // HF 仓库内相对路径
+	Subdir string `json:"subdir"`         // ComfyUI/models/<subdir>
+	Target string `json:"target"`         // workflow 引用的文件名(含前缀)
 }
 
 type kaggleImageProfile struct {
@@ -101,18 +102,79 @@ func kaggleImageTimeoutAuto(prof kaggleImageProfile, n, workers int) int {
 	return est + est/3 // 33% 安全余量
 }
 
+func parseKaggleUpscaleScale(raw any) (int, error) {
+	switch v := raw.(type) {
+	case nil:
+		return 0, nil
+	case int:
+		if v == 0 || v == 2 || v == 4 {
+			return v, nil
+		}
+		return 0, fmt.Errorf("upscale 仅支持 2x|4x，收到 %d", v)
+	case float64:
+		iv := int(v)
+		if float64(iv) == v && (iv == 0 || iv == 2 || iv == 4) {
+			return iv, nil
+		}
+		return 0, fmt.Errorf("upscale 仅支持 2x|4x，收到 %v", v)
+	case string:
+		s := strings.ToLower(strings.TrimSpace(v))
+		switch s {
+		case "":
+			return 0, nil
+		case "2", "2x":
+			return 2, nil
+		case "4", "4x":
+			return 4, nil
+		default:
+			return 0, fmt.Errorf("upscale 仅支持 2x|4x，收到 %q", v)
+		}
+	default:
+		return 0, fmt.Errorf("upscale 格式不支持: %v", raw)
+	}
+}
+
+func resolveKaggleUpscaleModel(modelRaw string) (kaggleWeightFile, error) {
+	m := strings.TrimSpace(modelRaw)
+	if m == "" || strings.EqualFold(m, "4x-ultrasharp") {
+		return kaggleWeightFile{
+			Repo:   "Kim2091/UltraSharp",
+			Src:    "4x-UltraSharp.safetensors",
+			Subdir: "upscale_models",
+			Target: "4x-UltraSharp.safetensors",
+		}, nil
+	}
+	if strings.HasPrefix(m, "hf:") {
+		rest := strings.TrimPrefix(m, "hf:")
+		parts := strings.SplitN(rest, ":", 2)
+		if len(parts) != 2 || !strings.Contains(parts[0], "/") || strings.TrimSpace(parts[1]) == "" {
+			return kaggleWeightFile{}, fmt.Errorf("--upscale-model hf 格式应为 hf:owner/repo:file，收到 %q", modelRaw)
+		}
+		repo, file := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		return kaggleWeightFile{
+			Repo:   repo,
+			Src:    file,
+			Subdir: "upscale_models",
+			Target: loraUniqueName("up:"+repo+":"+file, file),
+		}, nil
+	}
+	return kaggleWeightFile{}, fmt.Errorf("--upscale-model 仅支持 4x-UltraSharp 或 hf:owner/repo:file，收到 %q", modelRaw)
+}
+
 // cmdKaggleImage — Kaggle T4 生图批处理: 组 jobs → 注入 workflow & ComfyUI runner → push → 轮询 → 拉产物
 func cmdKaggleImage(args []string) error {
 	fs := flag.NewFlagSet("kaggle image", flag.ExitOnError)
 	profileName := fs.String("profile", "zimage", "生图档案: zimage|qwen21t")
-	mode := fs.String("mode", "t2i", "生成模式: t2i|edit(edit 仅 qwen21t 支持)")
+	mode := fs.String("mode", "t2i", "生成模式: t2i|edit|upscale (edit 仅 qwen21t; upscale 对已有图片直接超分)")
 	name := fs.String("name", "", "任务名(产物目录与 slug 组成)")
 	prompt := fs.String("prompt", "", "提示词全文")
 	promptFile := fs.String("prompt-file", "", "提示词文件(优先于 --prompt)")
 	var refs cliutil.StrSlice
-	fs.Var(&refs, "ref", "参考图路径(edit 模式: 第1张=画布, 第2张=材料, 最多2张), 可重复")
+	fs.Var(&refs, "ref", "参考图路径(edit: 最多2张; upscale: 1张源图), 可重复")
 	var loraFlags cliutil.StrSlice
 	fs.Var(&loraFlags, "lora", "LoRA 权重(可重复): hf:repo:file[@0.8] | ds:user/slug:file[@0.8] | https://...[@0.8] | /local/file.safetensors[@0.8]")
+	upscaleFlag := fs.String("upscale", "", "生图/图片超分倍率: 2x|4x (upscale 模式默认 2x)")
+	upscaleModelFlag := fs.String("upscale-model", "4x-UltraSharp", "图片超分模型: 4x-UltraSharp | hf:owner/repo:file")
 	seed := fs.Int64("seed", 42, "种子")
 	width := fs.Int("width", 1024, "宽度(16 的倍数, t2i 生效)")
 	height := fs.Int("height", 1024, "高度(16 的倍数, t2i 生效)")
@@ -139,6 +201,14 @@ func cmdKaggleImage(args []string) error {
 	prof, ok := kaggleImageProfiles[*profileName]
 	if !ok {
 		return fmt.Errorf("未知 --profile %q (可用: zimage|qwen21t)", *profileName)
+	}
+	defaultUpscale, err := parseKaggleUpscaleScale(*upscaleFlag)
+	if err != nil {
+		return err
+	}
+	upscaleModelWF, err := resolveKaggleUpscaleModel(*upscaleModelFlag)
+	if err != nil {
+		return err
 	}
 	imgOpts := refImgOpts{Quality: *refQualityF, MaxSide: *refMaxSideF}
 
@@ -174,11 +244,16 @@ func cmdKaggleImage(args []string) error {
 				}
 				j["mode"] = m
 			}
-			if _, ok := prof.Workflows[m]; !ok {
-				return fmt.Errorf("任务 %d mode=%q 不被档案 %s 支持", i, m, prof.Name)
+			if m != "upscale" {
+				if _, ok := prof.Workflows[m]; !ok {
+					return fmt.Errorf("任务 %d mode=%q 不被档案 %s 支持", i, m, prof.Name)
+				}
 			}
 			if m == "edit" && len(RefsOf(j)) == 0 {
 				return fmt.Errorf("任务 %d edit 模式至少需要 1 张 refs 参考图", i)
+			}
+			if m == "upscale" && len(RefsOf(j)) != 1 {
+				return fmt.Errorf("任务 %d upscale 模式需要 1 张 refs 源图", i)
 			}
 			if len(RefsOf(j)) > 2 {
 				return fmt.Errorf("任务 %d refs 最多 2 张(画布 + 材料)", i)
@@ -195,6 +270,22 @@ func cmdKaggleImage(args []string) error {
 			if _, ok := j["steps"]; !ok {
 				j["steps"] = prof.DefaultStp
 			}
+			upScale := defaultUpscale
+			if rawUp, has := j["upscale"]; has {
+				upScale, err = parseKaggleUpscaleScale(rawUp)
+				if err != nil {
+					return fmt.Errorf("任务 %d %w", i, err)
+				}
+			}
+			if m == "upscale" && upScale == 0 {
+				upScale = 2
+			}
+			if upScale > 0 {
+				j["upscale"] = upScale
+				j["upscale_model"] = upscaleModelWF.Target
+			} else {
+				delete(j, "upscale")
+			}
 			j["capability"] = "image"
 			j["profile"] = prof.Name
 		}
@@ -207,8 +298,10 @@ func cmdKaggleImage(args []string) error {
 		if *name == "" {
 			return fmt.Errorf("--name 必填(或用 --jobs 批量清单)")
 		}
-		if _, ok := prof.Workflows[*mode]; !ok {
-			return fmt.Errorf("档案 %s 不支持 --mode %s (zimage 仅 t2i; qwen21t 支持 t2i|edit)", prof.Name, *mode)
+		if *mode != "upscale" {
+			if _, ok := prof.Workflows[*mode]; !ok {
+				return fmt.Errorf("档案 %s 不支持 --mode %s (zimage 仅 t2i|upscale; qwen21t 支持 t2i|edit|upscale)", prof.Name, *mode)
+			}
 		}
 		p := *prompt
 		if *promptFile != "" {
@@ -218,11 +311,14 @@ func cmdKaggleImage(args []string) error {
 			}
 			p = string(b)
 		}
-		if strings.TrimSpace(p) == "" {
+		if *mode != "upscale" && strings.TrimSpace(p) == "" {
 			return fmt.Errorf("--prompt 或 --prompt-file 必填")
 		}
 		if *mode == "edit" && len(refs) == 0 {
 			return fmt.Errorf("edit 模式至少需要 1 张 --ref (第1张=画布, 可选第2张=材料)")
+		}
+		if *mode == "upscale" && len(refs) != 1 {
+			return fmt.Errorf("upscale 模式需要 1 张 --ref 源图")
 		}
 		if len(refs) > 2 {
 			return fmt.Errorf("--ref 最多 2 张(画布 + 材料)")
@@ -237,6 +333,10 @@ func cmdKaggleImage(args []string) error {
 		if stp <= 0 {
 			stp = prof.DefaultStp
 		}
+		upScale := defaultUpscale
+		if *mode == "upscale" && upScale == 0 {
+			upScale = 2
+		}
 		job := map[string]any{
 			"name":       *name,
 			"mode":       *mode,
@@ -250,6 +350,10 @@ func cmdKaggleImage(args []string) error {
 		}
 		if len(refs) > 0 {
 			job["refs"] = []string(refs)
+		}
+		if upScale > 0 {
+			job["upscale"] = upScale
+			job["upscale_model"] = upscaleModelWF.Target
 		}
 		jobs = []map[string]any{job}
 	}
@@ -372,7 +476,24 @@ func cmdKaggleImage(args []string) error {
 	if err != nil {
 		return err
 	}
-	filesJSON, err := json.Marshal(prof.Files)
+	needBaseModel := false
+	needUpscaleModel := false
+	for _, j := range jobs {
+		if m, _ := j["mode"].(string); m != "upscale" {
+			needBaseModel = true
+		}
+		if up, _ := j["upscale"].(int); up > 0 {
+			needUpscaleModel = true
+		}
+	}
+	weightFiles := []kaggleWeightFile{}
+	if needBaseModel {
+		weightFiles = append(weightFiles, prof.Files...)
+	}
+	if needUpscaleModel {
+		weightFiles = append(weightFiles, upscaleModelWF)
+	}
+	filesJSON, err := json.Marshal(weightFiles)
 	if err != nil {
 		return err
 	}
@@ -613,7 +734,7 @@ func loraUniqueName(key, rawBase string) string {
 		base = "lora.safetensors"
 	}
 	ext := strings.ToLower(filepath.Ext(base))
-	if ext != ".safetensors" && ext != ".pt" && ext != ".ckpt" && ext != ".bin" {
+	if ext != ".safetensors" && ext != ".pt" && ext != ".pth" && ext != ".ckpt" && ext != ".bin" {
 		base += ".safetensors"
 	}
 	// 仅保留安全字符
@@ -957,10 +1078,11 @@ def fetch_and_link(item):
         real_path = attached[base]
         tag = "attached dataset"
     else:
+        repo_id = item.get("repo") or HF_REPO
         for attempt in range(1, 4):
             try:
-                real_path = hf_hub_download(repo_id=HF_REPO, filename=src, local_dir=MODELS_DIR)
-                tag = "hf"
+                real_path = hf_hub_download(repo_id=repo_id, filename=src, local_dir=MODELS_DIR)
+                tag = f"hf:{repo_id}" if item.get("repo") else "hf"
                 break
             except Exception as e:
                 if attempt == 3:
@@ -1203,64 +1325,91 @@ def _stage_ref(src_path, tag):
 
 def _build_workflow(job, idx):
     mode = job.get("mode", "t2i")
-    wf = copy.deepcopy(WORKFLOWS[mode])
-    prompt = job["prompt"]
     seed = int(job.get("seed", 42))
     w = max(64, (int(job.get("width", 1024)) // 16) * 16)
     h = max(64, (int(job.get("height", 1024)) // 16) * 16)
     steps = int(job.get("steps", 8))
     prefix = f"h3img_{idx:03d}_{job.get('name', 'img')}"
 
-    if PROFILE == "zimage":
-        wf["5"]["inputs"]["text"] = prompt
-        wf["12"]["inputs"]["seed"] = seed
-        if steps > 0:
-            wf["12"]["inputs"]["steps"] = steps
-        wf["7"]["inputs"]["width"] = w
-        wf["7"]["inputs"]["height"] = h
-        wf["9"]["inputs"]["filename_prefix"] = prefix
-    elif PROFILE == "qwen21t" and mode == "t2i":
-        wf["5"]["inputs"]["prompt"] = prompt
-        wf["11"]["inputs"]["noise_seed"] = seed
-        wf["7"]["inputs"]["width"] = w
-        wf["7"]["inputs"]["height"] = h
-        wf["9"]["inputs"]["filename_prefix"] = prefix
-    elif PROFILE == "qwen21t" and mode == "edit":
-        wf["5"]["inputs"]["prompt"] = prompt
-        wf["11"]["inputs"]["noise_seed"] = seed
-        wf["9"]["inputs"]["filename_prefix"] = prefix
+    if mode == "upscale":
         refs = job.get("refs") or []
-        if len(refs) < 1:
-            raise ValueError("edit mode requires at least 1 ref image")
-        wf["4"]["inputs"]["image"] = _stage_ref(refs[0], f"{idx}_0")
-        if len(refs) >= 2:
-            wf["6"]["inputs"]["image"] = _stage_ref(refs[1], f"{idx}_1")
-        else:
-            wf.pop("6", None)
-            wf["5"]["inputs"].pop("images.image_2", None)
+        if len(refs) != 1:
+            raise ValueError("upscale mode requires exactly 1 ref image")
+        wf = {
+            "4": {"class_type": "LoadImage", "inputs": {"image": _stage_ref(refs[0], f"{idx}_0")}},
+            "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": prefix, "images": ["4", 0]}},
+        }
+    else:
+        wf = copy.deepcopy(WORKFLOWS[mode])
+        prompt = job["prompt"]
+        if PROFILE == "zimage":
+            wf["5"]["inputs"]["text"] = prompt
+            wf["12"]["inputs"]["seed"] = seed
+            if steps > 0:
+                wf["12"]["inputs"]["steps"] = steps
+            wf["7"]["inputs"]["width"] = w
+            wf["7"]["inputs"]["height"] = h
+            wf["9"]["inputs"]["filename_prefix"] = prefix
+        elif PROFILE == "qwen21t" and mode == "t2i":
+            wf["5"]["inputs"]["prompt"] = prompt
+            wf["11"]["inputs"]["noise_seed"] = seed
+            wf["7"]["inputs"]["width"] = w
+            wf["7"]["inputs"]["height"] = h
+            wf["9"]["inputs"]["filename_prefix"] = prefix
+        elif PROFILE == "qwen21t" and mode == "edit":
+            wf["5"]["inputs"]["prompt"] = prompt
+            wf["11"]["inputs"]["noise_seed"] = seed
+            wf["9"]["inputs"]["filename_prefix"] = prefix
+            refs = job.get("refs") or []
+            if len(refs) < 1:
+                raise ValueError("edit mode requires at least 1 ref image")
+            wf["4"]["inputs"]["image"] = _stage_ref(refs[0], f"{idx}_0")
+            if len(refs) >= 2:
+                wf["6"]["inputs"]["image"] = _stage_ref(refs[1], f"{idx}_1")
+            else:
+                wf.pop("6", None)
+                wf["5"]["inputs"].pop("images.image_2", None)
 
-    loras = job.get("loras") or []
-    if loras:
-        prev_ref = ["1", 0]
-        chain_ids = set()
-        for li, lr in enumerate(loras, 1):
-            nid = f"lora_{li}"
-            wf[nid] = {
-                "class_type": "LoraLoaderModelOnly",
-                "inputs": {
-                    "model": prev_ref,
-                    "lora_name": lr["name"],
-                    "strength_model": float(lr.get("strength", 0.8)),
-                },
+        loras = job.get("loras") or []
+        if loras:
+            prev_ref = ["1", 0]
+            chain_ids = set()
+            for li, lr in enumerate(loras, 1):
+                nid = f"lora_{li}"
+                wf[nid] = {
+                    "class_type": "LoraLoaderModelOnly",
+                    "inputs": {
+                        "model": prev_ref,
+                        "lora_name": lr["name"],
+                        "strength_model": float(lr.get("strength", 0.8)),
+                    },
+                }
+                prev_ref = [nid, 0]
+                chain_ids.add(nid)
+            for nid, node in wf.items():
+                if nid in chain_ids:
+                    continue
+                inputs = node.get("inputs") or {}
+                if inputs.get("model") == ["1", 0]:
+                    inputs["model"] = prev_ref
+
+    up_scale = int(job.get("upscale") or 0)
+    if up_scale in (2, 4):
+        up_model = job.get("upscale_model") or "4x-UltraSharp.safetensors"
+        orig_img = wf["9"]["inputs"]["images"]
+        wf["up_loader"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": up_model}}
+        wf["up_run"] = {
+            "class_type": "ImageUpscaleWithModel",
+            "inputs": {"upscale_model": ["up_loader", 0], "image": orig_img},
+        }
+        if up_scale == 2:
+            wf["up_down"] = {
+                "class_type": "ImageScaleBy",
+                "inputs": {"image": ["up_run", 0], "upscale_method": "lanczos", "scale_by": 0.5},
             }
-            prev_ref = [nid, 0]
-            chain_ids.add(nid)
-        for nid, node in wf.items():
-            if nid in chain_ids:
-                continue
-            inputs = node.get("inputs") or {}
-            if inputs.get("model") == ["1", 0]:
-                inputs["model"] = prev_ref
+            wf["9"]["inputs"]["images"] = ["up_down", 0]
+        else:
+            wf["9"]["inputs"]["images"] = ["up_run", 0]
 
     return wf, w, h, seed, steps
 

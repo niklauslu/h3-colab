@@ -266,3 +266,30 @@ ref2v 参考开销墙（~84s 固定成本）对 turbo LoRA 同样成立，lcm �
 | 3 | `pixel_lora_10_916`（seed 101） | 768×1344 | **1.00** | **36.1s ⭐** | 1.10 MB | 热态复用 LoRA 换强度；9:16 江南雨夜像素风 ✓ |
 
 **结论**：`LoraLoaderModelOnly` 动态串联实测通过，3/3 全部成功且风格对比鲜明；LoRA 下载（8s）与热态推理额外开销（+4–8s）极低，单卡 RAM 峰值仅 22.6 GB / 30 GB，完全适合短剧角色/画风 LoRA 批量出图。三轮精选样图已归档至 [`samples/kaggle-zimage/`](../../samples/kaggle-zimage/)（见 [`samples/README.md`](../../samples/README.md)）。
+
+---
+
+## Colab 生图对齐 LoRA + v0.3.2 单二进制全链路实测（2026-12-03 · `zimage` × Colab T4）
+
+> 入口：`h3ctl up zimage zimg` → `h3ctl gen --mode t2i [--lora hf:tarn59/pixel_art_style_lora_z_image_turbo:pixel_art_style_z_image_turbo.safetensors@0.85]`
+> 建站：裸 VM 4m13s（含内嵌 `runtime/` 上传 24s）+ `load zimage` 6m04s = **10m18s** · 会话总 CU：`107.09 → 106.79` = **0.30 CU**（T4 费率 1.32 CU/h）
+> 产物目录：统一落 `~/.h3ctl/outputs/`（`h3ctl config`/`h3ctl clean` 全通）
+
+| run | 任务 | 尺寸 | LoRA | 远端推理耗时 | 端到端 | 产物大小 | 备注 |
+|---|---|---|---|---|---|---|---|
+| 1 | `colab_base_no_lora`（seed 42） | 1024×1024 | 无 | 132.4s | 2m18s | 1,323,612 B | 冷态首载；与 Kaggle 同参产出像素级一致 |
+| 2 | `colab_pixel_lora_085`（seed 42） | 1024×1024 | **0.85**（首次 HF） | **93.5s** | 1m35s | 954,628 B | 162.2 MB 下载软链仅 **3s**；ComfyUI 挂载 `180 patches`；像素风 100% 生效 ✓ |
+| 3 | `colab_pixel_lora_cache`（seed 101） | 768×1344 | **1.00**（缓存命中） | **93.7s** | 1m35s | 1,100,329 B | `[lora] cache hit` 零重复下载（1s 入队）；`/lora_exists` 核验通过 ✓ |
+
+**结论**：重构后单二进制全链路（`up`/`status`/`logs`/`gen`/`config`/`clean`）零阻塞 bug；Colab 与 Kaggle 同参 LoRA 产出完全一致。因 Colab T4 主机 RAM 较小（动态 offload 阶段模型初始化约 57s），热态 ~93.5s/张（~0.034 CU/张），慢于 Kaggle T4（36–40s/张，0 CU）——批量生图仍主力走 Kaggle，Colab 适合交互式精修、L4 `qwen21t` 与 A100 `h3image`。
+
+### Colab 生图超分实测（2026-12-03 · 同 `zimg` T4 会话 · `4x-UltraSharp.safetensors`）
+
+> 模型：`Kim2091/UltraSharp:4x-UltraSharp.safetensors`（~67 MB，首次下载软链 **2s**）；节点链：`UpscaleModelLoader → ImageUpscaleWithModel → ImageScaleBy(0.5, lanczos)`
+
+| run | 任务 | 输入 → 输出 | 端到端 | 产物大小 | 备注 |
+|---|---|---|---|---|---|
+| 1 | `colab_iupscale_2x`（`--mode iupscale --upscale 2x`） | 1024×1024 → **2048×2048** | **28s ⭐** | 4.75 MB | 含首次 67MB 模型下载 2s；织物/雨滴/五官细节锐利无伪影 ✓ |
+| 2 | `colab_lora_up2x`（`--mode t2i --lora ...@0.85 --upscale 2x`） | 1024×1024 → **2048×2048** | **2m28s** | 3.61 MB | LoRA + 超分模型双缓存命中，一次直出 2K 像素风成图 ✓ |
+
+> **会话下站总 CU（`h3ctl down zimg`）**：`107.09 → 106.25` = **0.84 CU**（含完整冷启动 + Stage 5 3 张图 + 热更新 + Stage 6 2 张 2K 超分，共约 41 min T4）。代表 2K 样图已归档至 [`samples/zimage/`](../../samples/zimage/)（见 [`samples/README.md`](../../samples/README.md)）。
