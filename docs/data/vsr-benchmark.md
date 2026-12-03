@@ -143,7 +143,32 @@ h3ctl upscale --input inputs/test_h264.mp4 --session vsr --resolution 896 \
 | 产物 | 1536×896 / 24fps / **25 帧** / H.264 + AAC；2.20 MB；帧数无损、音轨已回混 |
 | 显存 | 两卡各完整模型副本 + BlockSwap 32 + VAE tiling，**零 OOM** |
 
-**原生多卡证据（kernel 日志）**：两个 worker 独立跑四阶段——GPU 侧分别输出 `16 frames (23 computed with 1 padding + 6 overlap removed)` 与 `12 frames (18 computed with 3 padding + 3 overlap removed)`；父进程在 `temporal_overlap=3` 边界混合后得到 25 帧。证明这是 SeedVR2 CLI 的 frame-level 原生并行，不是“两条独立视频各占一卡”。
+**原生多卡证据（kernel 日志，逐条核对）**：确认**两张 T4 全程都参与同一次超分**，不是只用到一张，也不是两条独立视频各占一卡。证据：
+
+| 证据 | 日志原文 / 数值 |
+|---|---|
+| 启动声明双设备 | `🖥️ 原生多卡模式: CUDA_VISIBLE_DEVICES=0,1, --cuda_device 0,1`；`[vsr] CUDA devices: 0,1 (temporal_overlap=3)` |
+| 两 worker 近同时领帧（差 0.2s） | `[12:57:03.535] 🎬 GPU 0: frames 0-16 (16 frames)` / `[12:57:03.763] 🎬 GPU 1: frames 13-25 (12 frames)`；`13-16` 帧即 `overlap=3` 的边界重叠区 |
+| 各自跑完整四阶段 | 两边都独立执行 `Phase 1: VAE encoding` → `Phase 2: DiT upscaling` → `EulerSampler` → `Output assembled`，非“一张干完另一张补尾” |
+| 各自产出 | GPU0 `16 frames (23 computed with 1 padding + 6 overlap removed)` / GPU1 `12 frames (18 computed with 3 padding + 3 overlap removed)`，父进程在 `temporal_overlap=3` 边界混合回 25 帧 |
+| 两份模型副本 | `📊 Initial CUDA memory` 出现 6 次（两 worker 各自加载 DiT+VAE） |
+
+**多卡为何没跑出加速（不吹结论）**：日志里两个细节解释了 25 帧短样本的性能——
+
+- **负载不均**：GPU0 分 16 帧、GPU1 分 12 帧，收尾时间 `GPU0 13:11:47` vs `GPU1 13:12:18`，非完美对半（frame-level 切分 + overlap 的天然不均）。
+- **加载开销占大头**：`12:57` 起跑，但 `time 68s~300s` 都在 `Materializing weights to CPU`，真正推理集中在后段。短片里两卡并行的收益被固定加载成本吃掉——这是“用了两卡”≠“快一倍”的直接原因。
+
+**耗时换算（1 秒视频口径）**：25 帧 @24fps ≈ **1.04s 素材**，端到端 **17m21s（1041s）**，GPU 计费 **0.21h（12.6min）**。按此外推 124 帧（5.17s）全片上限约 86min、实际预计 1~1.5h（加载开销摊薄，**外推非实测，不入对比表**）。结论：Kaggle 线不适合按秒切碎片跑，长片单次才划算。
+
+**与 Colab L4 的量级对比（同 25 帧样本，仅作量级参考）**：
+
+| 项 | Colab L4 3B FP8 | Kaggle T4×2 3B Q4 | 判定 |
+|---|---|---|---|
+| 25 帧端到端 | **137s（2m17s）** | **1041s（17m21s）** | Kaggle 慢约 **7.6×**（1041÷137） |
+| 归一化 | 5.5s/帧（全片档 4.75s/帧） | 41.6s/帧 | 全片口径差约 8.8× |
+| 配额 | CU 1.15（含重试；全片 0.52） | GPU 0.21h | **单位不同，不可换算** |
+
+**四个不可比变量**：GPU 代差（L4 `sm_89` BF16/FP8 vs T4 `sm_75` 仅 GGUF Q4）、精度（FP8 vs Q4_K_M）、卡数（单卡 vs 双卡 frame-level）、推理参数（BlockSwap 16 vs 32）。**关键观察**：Kaggle 用两张 T4 反而比 Colab 单张 L4 慢一个数量级 → 这 7.6× 主要是 **GPU 代差 + FP8 精度优势**贡献，多卡帧级并行在短样本上完全没抵消掉（还多加载一份模型副本）。不能据此推出“双卡不如单卡”。
 
 **结论与边界**：
 
