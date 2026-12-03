@@ -7,6 +7,18 @@
 
 # Changelog
 
+## [0.3.2] - 2026-12-03
+
+### Agent Skill 全面适配 `npx skills` 一键自包含安装
+
+- **标准 Frontmatter 与自包含改造**（`skills/h3-colab/SKILL.md`、`scripts/probe_input.py`）：
+  - 移除非标准 `agent_created` 顶层字段，补齐开放规范字段 `license: Apache-2.0` 与 `compatibility`，优化中英触发词；
+  - 脱离仓库自包含：将 `probe_input.py` 调用改为相对 skill 目录路径，区分普通使用流与本仓库维护回写说明，所有上游仓库参考文档改用完整 GitHub URL；
+  - 新增第 0 步环境前检（检测 `which h3ctl`，缺失时引导 `go install github.com/niklauslu/h3-colab/h3ctl/cmd/h3ctl@latest` 单二进制安装）。
+- **规范固化与文档同步**：
+  - `skills/README.md` 与中英 `README` 首推 `npx skills add niklauslu/h3-colab` 安装方式；
+  - `AGENTS.md` 新增「`skills/` 开源自包含铁律（长期生效）」，要求后续所有 skill 迭代必须遵守自包含红线并通过 `npx skills add . --list` 校验。
+
 ## [0.3.1] - 2026-12-03
 
 ### 真·单二进制分发（`runtime/` 内嵌 + 根目录 `go.mod`）与 README 精简

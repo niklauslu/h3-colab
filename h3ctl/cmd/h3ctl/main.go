@@ -17,7 +17,7 @@ import (
 	"github.com/niklauslu/h3-colab/h3ctl/internal/stations"
 )
 
-const version = "0.3.1"
+const version = "0.3.2"
 
 const usage = `h3ctl — H3 生产管线控制端 v` + version + `
 

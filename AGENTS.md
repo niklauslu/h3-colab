@@ -13,7 +13,7 @@
 | `h3ctl/` | Go 控制端工程（`cmd/h3ctl` + `internal/*`） | **纯 Go stdlib，零第三方依赖**；禁止引入外部 Go 模块 |
 | `web/` | 看板前端工程（Vite + Vue 3 + TypeScript + Tailwind CSS v4） | `npm run build` 产出静态文件到 `h3ctl/internal/dashboard/dist/`；`dist/` 随仓库提交以保证纯 Go 用户无需 Node 即可 `go build` / `go install` |
 | `runtime/` | 云端 GPU 执行负载（`colab/`、`kaggle/`、`workflows/`）+ `embed.go` | 经 `runtime/embed.go` 显式 `//go:embed` 编进 `h3ctl` 单二进制（开发期可用 `H3CTL_RUNTIME_DIR=./runtime` 覆盖）；**严禁对 `colab/*` 用通配符**以防误嵌入 `hf_token.txt`；改动文件名必须同步检查 `embed.go` 与 `internal/config/config_test.go` |
-| `skills/` | 开源 Agent 操作 Skill 实体（`skills/h3-colab/`，Apache-2.0） | 权威实体在此；`.workbuddy/skills/h3-colab` 仅本地软链 |
+| `skills/` | 开源 Agent 操作 Skill 实体（`skills/h3-colab/`，Apache-2.0，兼容 `npx skills`） | 权威实体在此（`.workbuddy/skills/h3-colab` 仅本地软链）；**必须保持自包含与 `npx skills` 规范兼容**（见 §4） |
 | `docs/` | 架构、指南、实测数据、调研、看板设计原型（`docs/prototypes/`） | 详细文档下沉至此，根目录 README 保持精简 |
 | `samples/` | 受 Git 管理的精选实测样片库 | 只收录代表性样片，注意控制体积；临时运行产物绝不入库 |
 | `inputs/` | 本地验证用轻量输入素材 | 保持轻量化 |
@@ -50,11 +50,17 @@ make install PREFIX=/opt/homebrew/bin
 - 改动 `h3ctl/` 代码后：必跑 `make vet && make test && make build`；若涉及 `runtime/` 路径或 CLI 旗标，补跑对应 `--dry-run` 冒烟。
 - 改动 `web/` 前端后：必跑 `make all`（保证 `h3ctl/internal/dashboard/dist/` 与源码同步）并启动 `h3ctl dashboard --no-open --port 18099` 核验 `/`、`/history`、`/assets/*`、`/api/state` 均返回 HTTP 200。
 - 改动 `runtime/` Python/JSON 后：必跑 `python3 -m py_compile` 与 JSON 解析校验。
+- 改动 `skills/` 后：必跑 `npx skills add . --list` 确认符合 `npx skills` 发现与解析规范，并核验无写死仓库根路径的相对引用。
 
 ---
 
 ## 4. 开发铁律与安全底线
 
+- **`skills/` 开源自包含铁律（长期生效）**：`skills/h3-colab/` 面向 `npx skills add niklauslu/h3-colab` 独立分发——`npx skills` 只会复制该目录本身，**不会**带走仓库的 `docs/`。后续每次更新 skill 必须遵守：
+  1. 目录保持 `skills/<name>/SKILL.md`，frontmatter 仅使用 Agent Skills 开放标准字段（`name` / `description` / `license` / `compatibility` / `metadata`），不加非标准私有顶层字段；
+  2. 引用内部脚本与参考文档必须使用相对 skill 目录路径（`scripts/...`、`references/...`），禁止硬写 `skills/h3-colab/...`；
+  3. 禁止强依赖仓库内其他本地文件（如 `docs/*.md`），需要引用的仓库文档一律给完整 GitHub URL；
+  4. 新增 `h3ctl` 能力或关键参数变化时，必须同步更新 `skills/h3-colab/SKILL.md`（必要时同步 `references/` 与 `scripts/`）。
 - **CLI 旗标规范**：Go `flag` 包遇首个位置参数即停解析，所有新子命令在 `fs.Parse` 后**必须**调用 `cliutil.GuardPositional`，文档与帮助示例一律把 flag 写在位置参数之前（例如 `h3ctl logs -n 30 <会话>`）。
 - **包依赖方向（DAG，严禁循环依赖）**：
   - `cmd/h3ctl` → `internal/{clean,colab,config,dashboard,kaggle,logx,stations}`

@@ -36,7 +36,7 @@
 
 ## 路线与变更
 - `TODO.md` — 待办路线图（视频超分线 / Kaggle 生图线 / 视频线遗留）
-- `CHANGELOG.md` — 版本变更（0.1.1 = v0.3/v0.4 开发线合入；0.1.2 = 生图便宜档 zimage/qwen21t 复活；0.2.1 = 看板历史页；0.3.0 = VSR 超分主力 + Kaggle 生图双卡/LoRA + 统一产物目录 config/clean + Go/前端工程化 + AGENTS.md；0.3.1 = 根目录 `go.mod` + `runtime/` `go:embed` 真·单二进制直装 + README 头部精简）
+- `CHANGELOG.md` — 版本变更（0.1.1 = v0.3/v0.4 开发线合入；0.1.2 = 生图便宜档 zimage/qwen21t 复活；0.2.1 = 看板历史页；0.3.0 = VSR 超分主力 + Kaggle 生图双卡/LoRA + 统一产物目录 config/clean + Go/前端工程化 + AGENTS.md；0.3.1 = 根目录 `go.mod` + `runtime/` `go:embed` 真·单二进制直装；0.3.2 = `skills/h3-colab` 支持 `npx skills` 自包含安装与规范固化）
 
 ## archive/ — 历史文档归档
 - `archive/test-report-qwen21t.md` — qwen21t 生图线专项报告（2026-11-21 存档；该线后于 v0.1.2 复活并现役，现行数据见 `data/test-log.md`）

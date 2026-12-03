@@ -27,6 +27,8 @@
 uv tool install google-colab-cli && export PATH="$HOME/.local/bin:$PATH"
 colab status -s h3                       # 首次触发 OAuth；余额随时 `colab usage`
 go install github.com/niklauslu/h3-colab/h3ctl/cmd/h3ctl@latest
+# 可选 — 一键把 Agent Skill 装进任意工作区（支持 Claude Code / Cursor / Codex / ZCode 等）:
+npx skills add niklauslu/h3-colab
 # 或在本地克隆仓库根目录执行: make install
 
 # 1) 开站（裸 VM + HF 差异增量加载权重）
@@ -66,7 +68,7 @@ samples/   精选实测样片库（视频、生图、Kaggle zimage + LoRA、VSR 
 | [`docs/guides/agent-manual.md`](docs/guides/agent-manual.md) | 一句话指令 → 命令速查、HTTP 契约与排查 |
 | [`docs/guides/cookbook.md`](docs/guides/cookbook.md) | `h3ctl` 全场景命令食谱（视频/生图/超分/`config`/`clean`） |
 | [`runtime/kaggle/README.md`](runtime/kaggle/README.md) | Kaggle T4×2 批量线（视频 + 生图 + LoRA）、`jobs.json` 与坑清单 |
-| [`skills/README.md`](skills/README.md) | 项目级开源 Agent Skill（`skills/h3-colab/SKILL.md`）复用指南 |
+| [`skills/README.md`](skills/README.md) | 开源 Agent Skill 一键安装（`npx skills add niklauslu/h3-colab`） |
 | [`AGENTS.md`](AGENTS.md) | 面向开发与贡献 Agent 的工程规范 |
 
 📚 完整文档索引（实测数据册、成本模型、踩坑实录、调研报告）：**[docs/README.md](docs/README.md)** · 变更记录：**[docs/CHANGELOG.md](docs/CHANGELOG.md)** · 精选样片库：**[samples/README.md](samples/README.md)**。

@@ -27,7 +27,9 @@ Turn open-source **MiniMax H3** video generation, budget image generation, and *
 uv tool install google-colab-cli && export PATH="$HOME/.local/bin:$PATH"
 colab status -s h3                       # first run triggers OAuth; check balance via `colab usage`
 go install github.com/niklauslu/h3-colab/h3ctl/cmd/h3ctl@latest
-# Or from a local clone: make install
+# Optional — install the reusable Agent Skill into any workspace:
+npx skills add niklauslu/h3-colab
+# Or build from a local clone: make install
 
 # 1) Bring up a station (bare VM + incremental HF weight load)
 h3ctl up h3turbo h3
@@ -66,7 +68,7 @@ Core principles: fire-and-poll execution · direct HF CDN weights (no Drive/GCS)
 | [`docs/guides/agent-manual.md`](docs/guides/agent-manual.md) | Quick command map, HTTP contract & troubleshooting |
 | [`docs/guides/cookbook.md`](docs/guides/cookbook.md) | Full `h3ctl` command recipes (video, image, VSR, `config` / `clean`) |
 | [`runtime/kaggle/README.md`](runtime/kaggle/README.md) | Kaggle T4×2 batch line (video + image + LoRA), `jobs.json` schema & pitfalls |
-| [`skills/README.md`](skills/README.md) | Reusable Agent Skill (`skills/h3-colab/SKILL.md`) for agent workspaces |
+| [`skills/README.md`](skills/README.md) | Reusable Agent Skill (`npx skills add niklauslu/h3-colab`) |
 | [`AGENTS.md`](AGENTS.md) | Engineering & contribution guidelines for coding agents |
 
 📚 Full index (benchmarks, cost analysis, setup pitfalls, research): **[docs/README.md](docs/README.md)** · Changelog: **[docs/CHANGELOG.md](docs/CHANGELOG.md)** · Curated outputs: **[samples/README.md](samples/README.md)**.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Probe local video inputs and suggest safe h3ctl upscale flags.
 
-Usage: python3 skills/h3-colab/scripts/probe_input.py <file|directory>
+Usage: python3 <skill-dir>/scripts/probe_input.py <file|directory>
 """
 
 import json
