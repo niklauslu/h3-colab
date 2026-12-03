@@ -31,10 +31,10 @@ func cmdKaggle(args []string) error {
              --seed 42  --resolution 360p|480p|540p|720p  --aspect 9:16  --seconds 5
              --steps 4  --variant fused|pdmd|dmad|official  --jobs jobs.json(批量)
              --timeout N(kernel 执行上限秒数, 缺省按任务量自动估算)  --dry-run
-  image      生图批处理(ComfyUI 无头): 支持 zimage(t2i) / qwen21t(t2i|edit)
-             --profile zimage|qwen21t  --mode t2i|edit  --name N  --prompt "..." | --prompt-file F
-             --width 1024  --height 1024  --seed 42  --ref 画布.jpg [--ref 材料.jpg]
-             --jobs jobs.image.json(批量)  --timeout N  --dry-run
+  image      生图批处理(ComfyUI 无头): 支持 zimage(t2i, T4×2 双卡并行) / qwen21t(t2i|edit)
+             --profile zimage|qwen21t  --mode t2i|edit  --workers auto|1|2  --name N
+             --prompt "..." | --prompt-file F  --width 1024  --height 1024  --seed 42
+             --ref 画布.jpg [--ref 材料.jpg]  --jobs jobs.image.json(批量)  --timeout N  --dry-run
   status [slug]       最新运行状态(无参读 ~/.h3ctl/kaggle_state.json)
   logs [slug] [--follow]   运行日志(RUNNING 期平台返回空, 属正常)
   output [slug] [-p 目录]  拉取产物(429 自动退避)

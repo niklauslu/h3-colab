@@ -1,7 +1,7 @@
 # Kaggle T4×2 · H3 批处理线（视频 + 生图）
 
-> **生图线（2026-12-02）**：统一走 Go 入口 `h3ctl kaggle image --profile zimage|qwen21t`（ComfyUI 无头批处理，支持 t2i/edit 与 Web Dashboard 静帧预览）。
-> 批量示例见 `jobs.image.example.json`，技术方案见 [`docs/research/kaggle-image.md`](../docs/research/kaggle-image.md)。
+> **生图线（2026-12-03 · `zimage` 单/双卡实机通过）**：统一走 Go 入口 `h3ctl kaggle image --profile zimage|qwen21t [--workers auto|1|2]`（ComfyUI 无头批处理，支持 t2i/edit 与 Web Dashboard 静帧预览）。
+> `zimage` 实测：冷启动 2m44s，单卡热态 **32.0s/张（~112 张/h）**，T4×2 双卡双端口并行有效 **~25s/张（~144 张/h，1.28×，peak RAM 27.1GB，0 CU）**；`--workers auto` 在 N ≥ 8 时自动双卡。批量示例见 `jobs.image.example.json`，完整方案与数据见 [`docs/research/kaggle-image.md`](../docs/research/kaggle-image.md)。
 > 下方主体是已交付的视频线文档。
 
 ---

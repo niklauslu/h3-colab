@@ -8,7 +8,7 @@
 | 平台 | 生图 | 生视频 | 视频超分 |
 |---|---|---|---|
 | **Colab** | ✅ 已实现<br>`zimage` × T4 / `qwen21t` × L4 / `h3image` × A100<br>入口 `h3ctl gen --mode t2i\|edit` | ✅ 已实现<br>`h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ **主力方案已定**<br>`vsr` × **L4 FP8（选定主力：9m53s/124帧全片, CU≈0.52）**<br>T4 仅兼容兜底（2h24min）<br>入口 `h3ctl upscale` |
-| **Kaggle** | ✅ 已实现<br>ComfyUI 无头批处理：`zimage`（实测热 **32s/张**）/ `qwen21t`（待冒烟）<br>入口 `h3ctl kaggle image` | ✅ 已实现<br>T4×2 Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` | 🟡 未评估<br>T4 `sm_75` 兼容与配额代价未知 |
+| **Kaggle** | ✅ 已实现<br>ComfyUI 无头批处理：`zimage`（单卡 **32s/张** · 双卡 **~25s/张**）/ `qwen21t`（待冒烟）<br>入口 `h3ctl kaggle image` | ✅ 已实现<br>T4×2 Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` | 🟡 未评估<br>T4 `sm_75` 兼容与配额代价未知 |
 
 图例：✅ 可用 · 🟡 规划/未评估 · ⛔ 不可用。
 
@@ -45,9 +45,9 @@
 
 ### Kaggle · 生图（`zimage` 实机已验证，0 CU）
 
-- 栈：ComfyUI 无头批处理（本地 `127.0.0.1:8188`，装在 `/kaggle/tmp/ComfyUI`），由 Go `h3ctl kaggle image` 组装 notebook 并推送/轮询/拉产物/自动补做。
-- 档案：`zimage`（`Comfy-Org/z_image_turbo`，t2i，**实测冷启动 2m44s，首张 96.3s，热态 32.0s/张**，~112 张/h）与 `qwen21t`（`Comfy-Org/Qwen-Image-2.1` INT8，t2i + edit 多参考，待实机冒烟），直接复用仓库 `workflows/*_api.json`。
-- 命令：`h3ctl kaggle image --profile zimage|qwen21t --name X --prompt "..."` 或 `--jobs kaggle/jobs.image.example.json`。
+- 栈：ComfyUI 无头批处理（本地 `127.0.0.1:8188/8189`，装在 `/kaggle/tmp/ComfyUI`），由 Go `h3ctl kaggle image` 组装 notebook 并推送/轮询/拉产物/自动补做。
+- 档案：`zimage`（`Comfy-Org/z_image_turbo`，t2i，**实测冷启动 2m44s，单卡热态 32.0s/张 ≈ 112 张/h；T4×2 双卡并行有效 ~25s/张 ≈ 144 张/h，peak RAM 27.1GB，`--workers auto` 在 N ≥ 8 时自动启双卡**）与 `qwen21t`（`Comfy-Org/Qwen-Image-2.1` INT8，t2i + edit 多参考，待实机冒烟），直接复用仓库 `workflows/*_api.json`。
+- 命令：`h3ctl kaggle image --profile zimage|qwen21t [--workers auto|1|2] --name X --prompt "..."` 或 `--jobs kaggle/jobs.image.example.json`。
 - 看板：`/api/state.capabilities` 中 Kaggle 生图已启 `ready`，支持能力筛选、PNG 静帧预览直出与一键复制命令。
 - 详情与实测数据见 `research/kaggle-image.md`。
 

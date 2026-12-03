@@ -20,6 +20,7 @@
 - **新增 · `h3ctl/kaggle_image.go`**：支持 `--profile zimage|qwen21t`、`--mode t2i|edit`、`--ref`（复用 inline/dataset 自动切换）、`--jobs` 批量、自动 timeout、逐条 Dataset 外推、缺失条自动补做与 `--dry-run`。
 - **Web Dashboard 打通**：`dashboard.go` + `dashboard.html` 支持 Kaggle 生图 `capability="image"` / `profile` / 尺寸字段、PNG 静帧预览直出（`Still: true`，点开看原图）、能力筛选条与一键复制命令。
 - **实机冒烟通过（2026-12-02 · `zimage` × Kaggle T4×2）**：`lucong512/h3img-zimage-smoke2-1202-1829` 全程 6m06s（0.09h GPU 配额，0 CU）；冷启动 164s（ComfyUI 2s + 依赖 26s + 20.69 GB 权重 88s + 启动 48s），首张 1024×1024 耗时 96.32s，**热态 768×1344 耗时 32.04s/张**（~112 张/h）；逐条 Dataset 外推 2–3s 正常。顺手修复 `requirements.txt` 过滤误删 `torchsde` 的坑并补齐 `comfyui.log` 异常输出。
+- **双卡双端口并行落地与实测（2026-12-03 · `zimage` × T4×2）**：`h3ctl kaggle image` 新增 `--workers auto|1|2`（双端口 8188/8189 + `LOAD_LOCK` 错峰首载 + 动态队列 + 串行节流 Dataset 外推 + RAM 峰值监控）。6 张图实测（`h3img-zimage-dual6-1202-2154`）6/6 全过、kernel 实跑 492s（0.14h，0 CU）、**peak RAM 27.1 GB / 30 GB**；双卡并发有效吞吐 **~25s/张（~144 张/h，1.28×）**，`auto` 按实测拐点定为 `N ≥ 8` 自动双卡。
 - **文档同步**：更新 `docs/research/kaggle-image.md`、`docs/data/test-log.md`、`docs/TODO.md`、`docs/CAPABILITIES.md`、`kaggle/README.md` 与示例清单 `kaggle/jobs.image.example.json`。
 
 ## [未发布] — 看板能力化（平台 × 能力一以贯之）

@@ -221,3 +221,35 @@ ref2v 参考开销墙（~84s 固定成本）对 turbo LoRA 同样成立，lcm �
 
 > 启动成本：裸 VM 7m23s(0.66 CU) + load 85GB 6m20s(0.57 CU) ≈ 1.2 CU/次全新冷启动；
 > 换配方（盘上已有）≈ 40s 纯换表 ≈ 0.04 CU。批量出片摊薄后单条成本如上。
+
+---
+
+## Kaggle 生图线实测（2026-12-02 · `zimage` × Kaggle T4×2 · ComfyUI 无头批处理）
+
+> 入口：`h3ctl kaggle image --profile zimage --jobs kaggle/jobs.image.example.json --name zimage-smoke2`
+> Kernel：`lucong512/h3img-zimage-smoke2-1202-1829` · 单卡 `CUDA_VISIBLE_DEVICES=0` · 全程 6m06s（kernel 实跑 315s）
+> 冷启动分解：ComfyUI 克隆 2s + 依赖 26s + 20.69 GB 权重并行下载 88s（~235 MB/s，`/kaggle/tmp` 空余 2491.9 GB）+ ComfyUI 就绪 48s = **164s（2m44s）**
+> 配额消耗：GPU `7.19h → 7.28h` = **0.09h**（**0 CU**）
+
+| run | 任务 | 尺寸 | 步数/种子 | 耗时 | 产物大小 | 备注 |
+|---|---|---|---|---|---|---|
+| 1 | `char_sheet_01`（古装白衣剑客三视图） | 1024×1024 | 8 / 42 | **96.32s** | 939 KB | 首张含模型首次装载；三视图一致、光影干净 |
+| 2 | `shot_e01_first`（江南雨夜古街红衣回眸） | 768×1344 | 8 / 101 | **32.04s ⭐** | 1.25 MB | 热态；中文提示词精准还原，逐条外推 Dataset 2–3s |
+
+**结论**：单卡 T4 热态 **32.0s/张（~112 张/h）**，比 Colab T4（~53s/张 ≈ 0.02 CU）更快且 **0 CU**；45h/周配额单卡可批量产出 ~4,400 张图，非常适合短剧设定板与分镜首帧量产。
+
+### Kaggle `zimage` T4×2 双卡双端口并行实测（2026-12-03 · 6 张 · `--workers 2`）
+
+> Kernel：`lucong512/h3img-zimage-dual6-1202-2154` · 端口 `8188`（GPU0）+ `8189`（GPU1）+ `LOAD_LOCK` 错峰首载
+> 实跑时长：492s（8m12s；不含晚高峰排队）· GPU 配额：`7.28h → 7.42h` = **0.14h**（0 CU）· **peak RAM：27.1 GB / 30 GB**
+
+| run | GPU | 任务 | 尺寸 | 耗时 | 产物大小 | 备注 |
+|---|---|---|---|---|---|---|
+| 1 | GPU 0 | `dual_01_char` | 1024×1024 | 94.09s | 918 KB | 冷态首载 |
+| 2 | GPU 0 | `dual_03_bamboo` | 768×1344 | 34.04s | 1.44 MB | 热态（GPU 1 刚拿锁加载） |
+| 3 | GPU 0 | `dual_04_palace` | 768×1344 | 58.08s | 1.30 MB | 热态（与 GPU 1 并发，共享 PCIe/RAM 换入换出） |
+| 4 | GPU 1 | `dual_02_rain` | 768×1344 | 118.48s | 1.25 MB | 错峰冷载（310s 起跑） |
+| 5 | GPU 0 | `dual_05_tavern` | 768×1344 | 52.07s | 1.01 MB | 热态并发 |
+| 6 | GPU 1 | `dual_06_cliff` | 768×1344 | 48.05s | 1.27 MB | 热态并发 |
+
+**结论**：双卡 6/6 全过零 OOM（peak RAM 27.1 GB）。受单卡 15GB VRAM 与主机 RAM/PCIe 换入换出带宽制约，双卡并发下单卡热态为 ~48–52s，合算有效吞吐 **~25s/张（~144 张/h，相对单卡 1.28×）**；扣除 GPU 1 冷载 118s 后，**N ≥ 8 张时双卡优于单卡**（`--workers auto` 已按此阈值切换）。

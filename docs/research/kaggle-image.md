@@ -1,6 +1,6 @@
 # Kaggle 生图线技术方案（h3ctl Go + ComfyUI 无头批处理）
 
-> 更新日期：2026-12-02 · 状态：Go `h3ctl kaggle image` 与 Web Dashboard 已落地，待 Kaggle T4 实机冒烟
+> 更新日期：2026-12-02 · 状态：**`zimage` 实机冒烟通过**（单卡热态 **32.04s/张**，零 CU）；`qwen21t` 待实机冒烟
 > 目标：短剧设定板 / 分镜首帧 / 角色多视角 / 局部编辑，在 Kaggle T4×2 批量出图（零 CU，45h GPU/周配额）。
 
 ## 0. 核心决策
@@ -10,7 +10,7 @@
 | **控制入口** | **Go `h3ctl kaggle image` 一等公民**，不维护手工 Python 模板 | 本地编排、参数校验、参考图注入、`.ipynb` 组装、push/轮询/补做/回收与看板全部收口在 `h3ctl`；远端仅由 Go 动态生成极薄执行载荷 |
 | **执行引擎** | **ComfyUI 无头批处理**（本地 `127.0.0.1:8188`，无隧道/无 Gradio） | 一套极薄 runner 同时覆盖 `zimage`（6B）与 `qwen21t`（20B INT8，含 t2i / 多参考 / 局部编辑 / 中文文字 / RGBA），直接复用仓库已验证的 `workflows/*_api.json` 与 Colab 同源权重，免去每模型手写一套 Diffusers 引擎 |
 | **权重与磁盘** | `Comfy-Org/z_image_turbo` & `Comfy-Org/Qwen-Image-2.1`，放 `/kaggle/tmp/` | 与 Colab `bootstrap_h3.py` 完全同源；ComfyUI 仓库与权重全落 `/kaggle/tmp`（并支持复用挂载 Dataset），避免触发 `/kaggle/working` 20GB 输出上限 |
-| **双卡策略** | 第一版单卡（`CUDA_VISIBLE_DEVICES=0`）；后续扩展双端口（8188/8189）分片并行 | `zimage` 6B 单卡 T4 已在 Colab 实测通过（53s/张）；`qwen21t` 20B INT8 依赖 ComfyUI 原生显存流送；双卡并行只需起两个本地 ComfyUI 实例按 jobs 分片 |
+| **双卡策略** | 支持 `--workers auto\|1\|2`（双端口 8188/8189 + 错峰首载锁）；`auto` 在 `zimage` 且 **N ≥ 8** 时自动启双卡 | 实测双卡 `peak RAM 27.1GB/30GB` 零 OOM；因共享 PCIe/RAM 换入换出，单卡热态 32s → 双卡并发有效 ~25s/张（~144 张/h，1.28×），小批走单卡、大批（≥8）走双卡最优 |
 | **Web Dashboard** | 同步打通 `dashboard.go` / `dashboard.html` | Kaggle 生图任务带 `capability="image"`、`profile`、`width`/`height`，产物 PNG 直出缩略图（`Still: true`，不走 ffmpeg），支持能力筛选、尺寸文案和一键复制命令 |
 
 ## 1. 为什么不用独立的 Diffusers Python 脚本
@@ -46,12 +46,44 @@ h3ctl kaggle image --profile qwen21t --name shot01 --prompt-file prompt.txt --wi
 # 图生图 / 局部编辑（qwen21t，最多 2 张 --ref：第 1 张画布，第 2 张材料）
 h3ctl kaggle image --profile qwen21t --mode edit --name edit01 --ref canvas.png --ref mat.png --prompt "..."
 
-# 批量清单 + dry-run 检查
-h3ctl kaggle image --profile zimage --jobs kaggle/jobs.image.example.json --dry-run
+# 批量清单（--workers auto 在 zimage 且 N ≥ 8 时自动启双卡，也可手动 --workers 1|2）
+h3ctl kaggle image --profile zimage --jobs kaggle/jobs.image.example.json --workers auto --dry-run
 ```
 
-## 4. 验收与后续步骤
+## 4. 实机冒烟数据（2026-12-02 · `zimage` × Kaggle T4×2）
 
-1. **已完成（代码级）**：`h3ctl/kaggle_image.go`、`h3ctl/dashboard.go`、`h3ctl/dashboard.html` 全部落地，编译与 `--dry-run`（含生成的 Python cell 语法检查）通过。
-2. **待实机冒烟**：在 Kaggle T4×2 上分别跑 `zimage` 和 `qwen21t`（t2i + edit），记录冷启动耗时、单张耗时、峰值显存与中文文字/编辑质量，并与 Colab（0.01–0.02 CU/张）做成本账对比。
-3. **后续优化**：T4×2 双卡双端口（8188/8189）分片并行、权重 Dataset 持久化复用。
+- **Kernel**：`lucong512/h3img-zimage-smoke2-1202-1829`（单卡 `CUDA_VISIBLE_DEVICES=0`，8 步 `res_multistep` + `AuraFlow shift=3`）
+- **端到端总耗时**：**6m06s**（18:29:24 推送 → 18:30:25 RUNNING → 18:35:29 COMPLETE；kernel 实跑 315s）
+- **GPU 配额消耗**：`7.19h → 7.28h` = **0.09h**（~5.4 分钟，**0 CU**）
+- **分阶段实测**：
+
+| 阶段 | 实测耗时 | 说明 |
+|---|---|---|
+| ComfyUI 浅克隆（`/kaggle/tmp/ComfyUI`） | **2s** | 不占 `/kaggle/working` |
+| pip 依赖安装（保留 Kaggle CUDA PyTorch） | **26s** | 需精确过滤 `torch/torchvision/torchaudio`，不能误删 `torchsde` |
+| 并行拉取权重（`Comfy-Org/z_image_turbo`，20.69 GB） | **88s** | DiT 12.31 GB + Qwen3-4B TE 8.04 GB + VAE 0.34 GB（~235 MB/s，`/kaggle/tmp` 空余 2491.9 GB） |
+| 无头 ComfyUI 启动就绪（`127.0.0.1:8188`） | **48s** | 总冷启动 **164s（2m44s）** |
+| 第 1 张 `char_sheet_01`（1024×1024，seed 42，冷态含装载） | **96.32s** | 939 KB PNG；三视图角色设定板，一致性和光影达标 |
+| 第 2 张 `shot_e01_first`（768×1344，seed 101，热态） | **32.04s** | 1.25 MB PNG；9:16 江南雨夜首帧，中文提示词准确还原 |
+| 逐条外推 Dataset（`out-h3img-zimage-smoke2-1202-1829`） | **~2–3s/条** | 后台自动推送 PNG + `batch_results.json`，看板可实时拉图 |
+
+- **批量产能与成本账（基于实测 32.04s/张热态）**：
+  - 单卡热态吞吐：**~112 张/小时**（比 Colab T4 实测 ~53s/张更快，且 **0 CU**）。
+  - 单批 20 张预计 ~14.4 分钟（~0.24h 配额）；单批 50 张预计 ~30.3 分钟（~0.51h 配额）。
+  - 45h/周免费配额按单批 50 张算，单卡每周可产 **~4,400 张图**（对比 Colab `zimage` 0.02 CU/张约省 **88 CU/周**）；后续开 T4×2 双端口并行后产能可再翻倍。
+
+- **实机踩坑记录**：
+  - 首轮冒烟（`h3img-zimage-smoke-1202-1631`）因 `startswith("torch")` 过滤误删 `torchsde` 导致 ComfyUI `rc=1`；已改为正则精确匹配包名，并在 `_wait_comfy` 异常退出时打印 `comfyui.log` 尾部。
+
+- **双卡双端口实测（2026-12-03 · `lucong512/h3img-zimage-dual6-1202-2154` · 6 张 · `--workers 2`）**：
+  - 全程 kernel 实跑 **492s（8m12s）**，GPU 配额 `7.28h → 7.42h` = **0.14h**（0 CU），**6/6 全部通过**。
+  - **主机峰值 RAM**：**27.1 GB / 30 GB**（靠 `LOAD_LOCK` 错峰首载避开了双卡同时读 20GB 权重的 OOM 风险）。
+  - **并发实测与瓶颈**：两卡同时启动就绪仅 42s；但因单卡 15GB VRAM 无法同时常驻 8GB Qwen3-4B TE + 12.3GB DiT，并发时两卡共享 CPU RAM/PCIe 换入换出，单卡热态耗时从 32s 变为 **48–52s**，双卡合算有效吞吐 **~25s/张（~144 张/小时，实际提速 1.28×）**。
+  - **分工记录**：GPU 0 跑 4 张（94.1s 冷 → 34.0s / 58.1s / 52.1s），GPU 1 跑 2 张（118.5s 错峰冷 → 48.1s）；纯生图墙钟 260s（vs 单卡 6 张估 256s）。
+  - **结论**：因第 2 卡有 ~118s 冷载开销，**N < 8 张走单卡（`--workers 1`）更快且 RAM 余量大；N ≥ 8 张走双卡（`--workers 2`）反超**（50 张单卡 ~27.7min vs 双卡 ~23.5min）。`--workers auto` 已按 `N ≥ 8` 自动切换。
+
+## 5. 后续步骤
+
+1. **`zimage + LoRA` 支持**：ComfyUI 原生 `LoraLoaderModelOnly` 动态串联，支持 HF / Kaggle Dataset / URL 三种 LoRA 来源与逐条配置。
+2. **`qwen21t` × T4 实机冒烟**：测 t2i 与 edit（多参考/中文文字/RGBA）在 Kaggle T4 15GB 显存下的真实耗时与质量。
+3. **短剧生产接入**：EP02+ 设定板 / 分镜首帧批量出图。

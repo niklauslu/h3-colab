@@ -54,8 +54,10 @@
 |---|---|---|---|
 | 1 | `h3ctl kaggle image` + Web Dashboard | Go 命令、ComfyUI 无头 notebook 组装（`zimage`/`qwen21t` t2i+edit）、自动补做、Dashboard 能力筛选/PNG 直出预览/复制命令 | `[x]` |
 | 2 | `zimage` Kaggle T4 实机冒烟 | **实测通过**（`h3img-zimage-smoke2-1202-1829`）：冷启动 164s（权重 20.69GB/88s），首张 96.3s，**热态 32.0s/张**（~112 张/h，0.09h 配额，0 CU），逐条外推正常 | `[x]` |
-| 3 | `qwen21t` Kaggle T4 实机冒烟 | 实测 `qwen21t` t2i + edit（多参考/中文文字/RGBA）在 T4 15GB 下的显存流送耗时与画质 | `[ ]` |
-| 4 | T4×2 双卡并行 + 短剧接入 | 双端口（8188/8189）分片并行提速（目标 ~220 张/h）；接入 EP02+ 设定板/分镜首帧批量出图 | `[ ]` |
+| 3 | `zimage` T4×2 双卡双端口并行 | **已落地并实测通过**（`h3img-zimage-dual6-1202-2154`，6/6，8m12s，0.14h，peak RAM 27.1GB）：双卡并发有效 ~25s/张（~144 张/h，1.28×）；`--workers auto` 已定 `N ≥ 8` 自动双卡 | `[x]` |
+| 4 | `zimage + LoRA` 支持 | ComfyUI 原生 `LoraLoaderModelOnly` 动态串联，支持 HF / Kaggle Dataset / URL 来源与单条/批量配置 | `[ ]` |
+| 5 | `qwen21t` Kaggle T4 实机冒烟 | 实测 `qwen21t` t2i + edit（多参考/中文文字/RGBA）在 T4 15GB 下的显存流送耗时与画质 | `[ ]` |
+| 6 | 短剧生产接入 | 接入 EP02+ 设定板/分镜首帧批量出图 | `[ ]` |
 
 ---
 
