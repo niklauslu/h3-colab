@@ -253,3 +253,16 @@ ref2v 参考开销墙（~84s 固定成本）对 turbo LoRA 同样成立，lcm �
 | 6 | GPU 1 | `dual_06_cliff` | 768×1344 | 48.05s | 1.27 MB | 热态并发 |
 
 **结论**：双卡 6/6 全过零 OOM（peak RAM 27.1 GB）。受单卡 15GB VRAM 与主机 RAM/PCIe 换入换出带宽制约，双卡并发下单卡热态为 ~48–52s，合算有效吞吐 **~25s/张（~144 张/h，相对单卡 1.28×）**；扣除 GPU 1 冷载 118s 后，**N ≥ 8 张时双卡优于单卡**（`--workers auto` 已按此阈值切换）。
+
+### Kaggle `zimage + LoRA` 同 seed 对比实测（2026-12-03 · 3 张 · `--workers 1`）
+
+> Kernel：`lucong512/h3img-zimage-lora-smoke-1203-0906` · LoRA：`hf:tarn59/pixel_art_style_lora_z_image_turbo:pixel_art_style_z_image_turbo.safetensors`（162.2 MB，下载软链 8s）
+> 实跑时长：367s（墙钟 7m08s，排队 1m01s）· 冷启动 158s · GPU 配额：`7.42h → 7.52h` = **0.10h**（0 CU）· **peak RAM：22.6 GB / 30 GB**
+
+| run | 任务 | 尺寸 | LoRA 强度 | 耗时 | 产物大小 | 备注 |
+|---|---|---|---|---|---|---|
+| 1 | `base_no_lora`（seed 42） | 1024×1024 | 无（`[]`） | 100.21s | 1.32 MB | 冷态首载；电影写实古装白衣剑客 |
+| 2 | `pixel_lora_085`（seed 42） | 1024×1024 | **0.85** | **40.0s** | 0.95 MB | 首次加载并 patch LoRA；同 seed 完整转为 16-bit 像素风 ✓ |
+| 3 | `pixel_lora_10_916`（seed 101） | 768×1344 | **1.00** | **36.1s ⭐** | 1.10 MB | 热态复用 LoRA 换强度；9:16 江南雨夜像素风 ✓ |
+
+**结论**：`LoraLoaderModelOnly` 动态串联实测通过，3/3 全部成功且风格对比鲜明；LoRA 下载（8s）与热态推理额外开销（+4–8s）极低，单卡 RAM 峰值仅 22.6 GB / 30 GB，完全适合短剧角色/画风 LoRA 批量出图。三轮精选样图已归档至 [`samples/kaggle-zimage/`](../../samples/kaggle-zimage/)（见 [`samples/README.md`](../../samples/README.md)）。

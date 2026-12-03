@@ -18,7 +18,7 @@ agent_created: true
 - **不擅自 `h3ctl down`**：VM 销毁只听用户显式指令；闲置时提醒，不自行收工。
 - **开跑前查余额**：`colab usage` 是唯一权威口径；`h3ctl stations` 确认机型×档案 gate，选错止步。
 - **按平台×能力路由，不凭记忆选档案**：Colab 视频默认 A100，超分默认 L4，便宜生图走 L4/T4，Kaggle 零 CU 走 T4×2。
-- **产物统一落 `outputs/<name>_<时间戳>/`**；实测数据写回 `docs/data/`，能力状态写回 `docs/CAPABILITIES.md` 与看板 `/api/state.capabilities`，不靠口头约定。
+- **产物统一落 `h3ctl config output_dir`（默认 `~/.h3ctl/outputs/<name>_<时间戳>/`）**：优先级 `--out` > `H3CTL_OUTPUT_DIR` > `~/.h3ctl/config.json` > 默认值；取走归档到业务目录后可用 `h3ctl clean --outputs` 清理中转副本。实测数据写回 `docs/data/`，精选样片入 `samples/`，能力状态写回 `docs/CAPABILITIES.md` 与看板 `/api/state.capabilities`，不靠口头约定。
 - 超分默认回混原音轨，只有用户明确不要声音才加 `--no-audio`；`--batch-size` 必须是 `4n+1`。
 
 ## 能力路由（平台 × 能力）
@@ -40,7 +40,7 @@ agent_created: true
 2. **选能力**：按上表定位平台与档案；不确定就先问用户，不要猜机型。
 3. **拉起/加载**：`h3ctl up <档案> <会话>`（裸 VM + 按需加载）或 `h3ctl load <档案> <会话>`（热切换）。
 4. **执行**：视频 `h3ctl gen --mode t2v --prompt "…" --seed 42 --name demo`；生图 `h3ctl gen --mode t2i --prompt "…"`；超分见下节；Kaggle 用 `h3ctl kaggle gen|image`。
-5. **观测/交付**：`h3ctl status <会话>` / `h3ctl logs <会话> -n 30` / `h3ctl dashboard`；产物在 `outputs/<name>_<时间戳>/`。
+5. **观测/交付**：`h3ctl status <会话>` / `h3ctl logs <会话> -n 30` / `h3ctl dashboard`；产物落在 `h3ctl config get output_dir` 下的 `<name>_<时间戳>/`（默认 `~/.h3ctl/outputs/`），取走后按需 `h3ctl clean --outputs`。
 6. **记录**：数据写 `docs/data/test-log.md` 或 `docs/data/vsr-benchmark.md`，能力变化同步 `docs/CAPABILITIES.md`。
 
 ## 视频超分专项（`h3ctl upscale`）
@@ -52,7 +52,7 @@ agent_created: true
 2. 预检：`h3ctl upscale --dry-run --input <路径>`，确认档案 `vsr`、机型、端口。
 3. 执行：见下方 L4 标准参数。目录输入逐条串行，不并发提交。
 4. 观察：`h3ctl status vsr`（外壳 phase/队列）、`h3ctl logs vsr -n 30`。
-5. 交付：产物在 `outputs/<name>_<时间戳>/`，按 6 维表（人脸保真/纹理/时序/色偏/耗时/CU）记录到 `docs/data/vsr-benchmark.md`。
+5. 交付：产物在统一产物目录（默认 `~/.h3ctl/outputs/<name>_<时间戳>/`，支持 `--out` 覆盖），按 6 维表（人脸保真/纹理/时序/色偏/耗时/CU）记录到 `docs/data/vsr-benchmark.md`。
 
 **机型与参数**
 

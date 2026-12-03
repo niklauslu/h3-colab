@@ -82,8 +82,15 @@ h3ctl kaggle image --profile zimage --jobs kaggle/jobs.image.example.json --work
   - **分工记录**：GPU 0 跑 4 张（94.1s 冷 → 34.0s / 58.1s / 52.1s），GPU 1 跑 2 张（118.5s 错峰冷 → 48.1s）；纯生图墙钟 260s（vs 单卡 6 张估 256s）。
   - **结论**：因第 2 卡有 ~118s 冷载开销，**N < 8 张走单卡（`--workers 1`）更快且 RAM 余量大；N ≥ 8 张走双卡（`--workers 2`）反超**（50 张单卡 ~27.7min vs 双卡 ~23.5min）。`--workers auto` 已按 `N ≥ 8` 自动切换。
 
+- **`zimage + LoRA` 实测（2026-12-03 · `lucong512/h3img-zimage-lora-smoke-1203-0906` · 3 张 · `--workers 1`）**：
+  - **实现机制**：Cell 1 并行把去重后的 LoRA 落盘/软链至 `/kaggle/tmp/ComfyUI/models/loras/`，支持四种来源：`hf:owner/repo:file`、`ds:user/slug:file`（私有角色 LoRA 主力，走 `dataset_sources` 零下载挂载）、`https://...`、以及本地 `.safetensors`（自动打包上传私有 Kaggle Dataset）。Cell 2 的 `_build_workflow()` 按顺序动态串联 ComfyUI 原生 `LoraLoaderModelOnly` 节点并接管节点 `"1"`（`UNETLoader`）的下游 `model` 连线，同时通吃 `zimage` 与 `qwen21t` 且支持单条 `loras: []` 显式关闭对比。
+  - **实测样本**：Apache-2.0 公开风格 LoRA `tarn59/pixel_art_style_lora_z_image_turbo`（`pixel_art_style_z_image_turbo.safetensors`，162.2 MB），同 seed=42 对比无 LoRA vs `@0.85`，加测 9:16 竖屏 `@1.0`。
+  - **全程**：排队 1m01s，墙钟 7m08s（kernel 实跑 367s），GPU 配额 `7.42h → 7.52h` = **0.10h**（0 CU），**3/3 全过**，**主机峰值 RAM 22.6 GB / 30 GB**。
+  - **明细**：冷启动 158s（含 162.2 MB LoRA 下载软链仅 **8s**）；`base_no_lora`（1024×1024 冷态首载）**100.21s**（1.32 MB）；`pixel_lora_085`（同 seed 首次加载并 patch LoRA）**40.0s**（0.95 MB）；`pixel_lora_10_916`（768×1344 热态复用 LoRA 换强度）**36.1s**（1.10 MB）。
+  - **视觉验收**：同 seed=42 下原图呈电影写实古装，挂载 LoRA 后完整转为 16-bit 像素风，风格迁移 100% 生效；热态叠加 LoRA 仅比纯基模（32.0s）多 ~4–8s。
+  - **精选样图归档**：三轮实测代表样图已收归 [`samples/kaggle-zimage/`](../../samples/kaggle-zimage/)（索引见 [`samples/README.md`](../../samples/README.md)）。
+
 ## 5. 后续步骤
 
-1. **`zimage + LoRA` 支持**：ComfyUI 原生 `LoraLoaderModelOnly` 动态串联，支持 HF / Kaggle Dataset / URL 三种 LoRA 来源与逐条配置。
-2. **`qwen21t` × T4 实机冒烟**：测 t2i 与 edit（多参考/中文文字/RGBA）在 Kaggle T4 15GB 显存下的真实耗时与质量。
-3. **短剧生产接入**：EP02+ 设定板 / 分镜首帧批量出图。
+1. **`qwen21t` × T4 实机冒烟**：测 t2i 与 edit（多参考/中文文字/RGBA）在 Kaggle T4 15GB 显存下的真实耗时与质量。
+2. **短剧生产接入**：EP02+ 设定板 / 分镜首帧批量出图（支持挂载自有角色 LoRA）。

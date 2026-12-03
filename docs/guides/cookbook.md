@@ -2,16 +2,16 @@
 
 > `h3ctl gen` 全场景命令参考（人类视角的完整目录）。当前契约的唯一事实源是外壳 `colab/h3api.py` TEMPLATES；
 > agent 日常一句话指令模板见 [`agent-manual.md`](agent-manual.md)；Kaggle 线详见 [`../../kaggle/README.md`](../../kaggle/README.md)。
-> 最后更新：2026-12-02 · 对应 h3ctl v0.2.1
+> 最后更新：2026-12-03 · 对应 h3ctl v0.3.0
 
 ## 视频超分（VSR · h3ctl upscale）
 
 ```bash
 # L4/A100 生产档: 3B FP8, 短边 1080, batch 17, 自动回混音轨
-h3ctl upscale --input outputs/EP02_480p/clip.mp4 --session vsr --resolution 1080
+h3ctl upscale --input ~/h3-clips/EP02_480p/clip.mp4 --session vsr --resolution 1080
 
 # 批量目录(逐条提交、逐条下载)
-h3ctl upscale --input outputs/EP02_480p/ --session vsr
+h3ctl upscale --input ~/h3-clips/EP02_480p/ --session vsr
 
 # T4 兼容档(仅当 L4/A100 分配不到; 慢数十分钟/条)
 h3ctl upscale --input clip.mp4 --machine T4 --resolution 896 --batch-size 5 \
@@ -24,7 +24,7 @@ h3ctl upscale --input clip.mp4 --no-audio
 ```
 
 `--resolution` 是短边像素：768×448 → `1080` 得 1851×1080；`896` 才是 2×。
-输出落 `outputs/<name>_<时间戳>/`，已自动回混原音轨。详细参数与排查见 `h3-colab` skill 的「视频超分专项」。
+输出落统一产物目录（默认 `~/.h3ctl/outputs/<name>_<时间戳>/`，可通过 `h3ctl config set output_dir` 或 `--out` 自定义），已自动回混原音轨。详细参数与排查见 `h3-colab` skill 的「视频超分专项」。
 
 ## 视频三模式（Colab A100）
 
@@ -99,8 +99,24 @@ bash scripts/h3_tunnel.sh h3
 python3 scripts/h3_generate.py --mode t2v --prompt …
 ```
 
-## 产出归档
+## 产出归档与清理
 
-`h3ctl gen` 完成后自动下载到本地 `outputs/<name>_<时间戳>/`（`--json` 可取机读结果）。VM 侧产出在
-`/content/ComfyUI/output/`，随 VM 销毁清空——收工前确认已下载。（v0.1 时代的 Drive 三处归档已随
-架构演进移除，现行以 HF 直连 + 本地下载为准。）
+`h3ctl gen` / `h3ctl upscale` / `h3ctl kaggle gen|image|output` 完成后统一下载到**配置产物目录**（与启动工作目录无关，避免在代码仓库内散落多个 `outputs/`）：
+
+- 解析优先级：`--out <dir>` > 环境变量 `H3CTL_OUTPUT_DIR` > `~/.h3ctl/config.json`（`output_dir`）> 默认 **`~/.h3ctl/outputs`**
+- 每次任务在该目录下新建 `<name>_<时间戳>/`（`--json` 可取机读结果）；业务侧取走归档后，中转副本可随时清理
+- Web Dashboard 的状态、历史与预览缓存固定存放在 `~/.h3ctl/`，清理产物目录不影响看板历史记录
+
+```bash
+h3ctl config                              # 查看当前生效的 output_dir 与来源
+h3ctl config set output_dir ~/h3-outputs  # 修改统一产物根目录
+h3ctl config unset output_dir             # 恢复默认 ~/.h3ctl/outputs
+
+h3ctl clean                               # 仅查看产物目录与看板预览缓存占用（不删除）
+h3ctl clean --outputs --dry-run           # 预览清理产物目录
+h3ctl clean --outputs --older-than 7d     # 清理 7 天前的产物
+h3ctl clean --preview                     # 清理 ~/.h3ctl/dashboard_preview 缓存（不影响历史记录）
+h3ctl clean --all                         # 同时清理产物目录与预览缓存
+```
+
+VM 侧产出在 `/content/ComfyUI/output/`，随 VM 销毁清空——收工前确认已下载。（v0.1 时代的 Drive 三处归档已随架构演进移除，现行以 HF 直连 + 本地下载为准。）

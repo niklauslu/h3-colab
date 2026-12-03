@@ -7,23 +7,33 @@
 
 # Changelog
 
-## [未发布] — Agent Skills 整合为单一入口、随仓库开源
+## [0.3.0] - 2026-12-03
+
+### 统一产物目录配置（`h3ctl config`）与缓存清理（`h3ctl clean`）
+
+- **背景**：原先 `gen` / `upscale` / `kaggle gen|image|output` 均使用相对路径 `outputs/`，导致在不同目录（仓库根目录 vs `h3ctl/`）执行时长出多份 `outputs/`，且本地生产中转文件与研发样片混杂。
+- **新增 · `h3ctl config`（`h3ctl/config.go`）**：持久化配置落 `~/.h3ctl/config.json`，支持 `show` / `get output_dir` / `set output_dir <目录>` / `unset output_dir`。全链路解析优先级：`--out` > 环境变量 `H3CTL_OUTPUT_DIR` > `~/.h3ctl/config.json` > 默认 **`~/.h3ctl/outputs`**（彻底与启动目录解耦）。`gen`、`upscale`、`kaggle gen`、`kaggle image`、`kaggle output`（保留 `-p` 兼容）统一补齐 `--out`，Kaggle 补做子进程同步透传 `--out`。
+- **新增 · `h3ctl clean`（`h3ctl/clean.go`）**：无参时只打印产物目录与看板预览缓存（`~/.h3ctl/dashboard_preview`）占用概览；显式传 `--outputs` / `--preview` / `--all` 执行清理，支持 `--older-than 7d|24h` 与 `--dry-run`，内置敏感目录与 Git 仓库根安全拦截。清理不影响 `~/.h3ctl/dashboard_runs.json` 历史记录。
+- **样片整理与文档同步**：精选 VSR L4 全片样片迁入 `samples/vsr/test_h264_l4_full_2x.mp4`（与 `samples/kaggle-zimage/` 一并收录于 `samples/README.md`），清理旧的根 `outputs/` 与 `h3ctl/outputs/`；同步更新 `skills/h3-colab/`、`docs/data/vsr-benchmark.md`、`docs/guides/{agent-manual,cookbook}.md`、`kaggle/README.md`、`docs/CAPABILITIES.md`。
+
+### Agent Skills 整合为单一入口、随仓库开源
 
 - **整合为单一 skill · `h3-colab`**：把原 `h3-vsr` 超分 skill 的内容（L4 主力参数、机型 gate、失败排查、可比性口径）与平台×能力路由合并为**一个** skill，明确定位为 **`h3ctl` 的操作代理层**：skill 只决定何时用哪条命令/参数，执行全部由 `h3ctl` 完成。删除 `h3-vsr` 目录与软链，消除双入口。
 - **新增 · 根目录 `skills/` 开源实体**：skill 实体从 `.workbuddy/skills/` 移到 `skills/h3-colab/`（含 `references/vsr-contract.md`、`scripts/probe_input.py`）+ `skills/README.md` 复用说明；本地 WorkBuddy 用 `.workbuddy/skills/h3-colab` 软链加载，而 `.workbuddy/` 整体加入 `.gitignore` 不入库。
 - **开源与复用**：Apache-2.0；把整个 `skills/h3-colab/` 目录复制到目标工作区 `.workbuddy/skills/`（或建软链）即可用；权重不随仓库分发。
 - **文档同步**：中英 README、docs/README、CAPABILITIES、agent-manual、cookbook、vsr-benchmark、TODO 全部改为单一 skill 口径，链接指向 `skills/h3-colab/SKILL.md` 实体文件。
 
-## [未发布] — Kaggle 生图线落地（Go `h3ctl kaggle image` + ComfyUI + 看板）
+### Kaggle 生图线落地（Go `h3ctl kaggle image` + ComfyUI + 双卡并行 + LoRA + 看板）
 
 - **架构收口**：以 Go `h3ctl kaggle image` 为唯一控制入口，远端采用 **ComfyUI 无头批处理**（`127.0.0.1:8188`，装在 `/kaggle/tmp/`），一套薄 runner 同时覆盖 `zimage`（6B t2i）与 `qwen21t`（20B INT8，t2i + edit 多参考），直接复用仓库 `workflows/*_api.json` 与 Colab 同源权重（`Comfy-Org/*`），不再维护独立手工 Python 模板。
 - **新增 · `h3ctl/kaggle_image.go`**：支持 `--profile zimage|qwen21t`、`--mode t2i|edit`、`--ref`（复用 inline/dataset 自动切换）、`--jobs` 批量、自动 timeout、逐条 Dataset 外推、缺失条自动补做与 `--dry-run`。
 - **Web Dashboard 打通**：`dashboard.go` + `dashboard.html` 支持 Kaggle 生图 `capability="image"` / `profile` / 尺寸字段、PNG 静帧预览直出（`Still: true`，点开看原图）、能力筛选条与一键复制命令。
 - **实机冒烟通过（2026-12-02 · `zimage` × Kaggle T4×2）**：`lucong512/h3img-zimage-smoke2-1202-1829` 全程 6m06s（0.09h GPU 配额，0 CU）；冷启动 164s（ComfyUI 2s + 依赖 26s + 20.69 GB 权重 88s + 启动 48s），首张 1024×1024 耗时 96.32s，**热态 768×1344 耗时 32.04s/张**（~112 张/h）；逐条 Dataset 外推 2–3s 正常。顺手修复 `requirements.txt` 过滤误删 `torchsde` 的坑并补齐 `comfyui.log` 异常输出。
 - **双卡双端口并行落地与实测（2026-12-03 · `zimage` × T4×2）**：`h3ctl kaggle image` 新增 `--workers auto|1|2`（双端口 8188/8189 + `LOAD_LOCK` 错峰首载 + 动态队列 + 串行节流 Dataset 外推 + RAM 峰值监控）。6 张图实测（`h3img-zimage-dual6-1202-2154`）6/6 全过、kernel 实跑 492s（0.14h，0 CU）、**peak RAM 27.1 GB / 30 GB**；双卡并发有效吞吐 **~25s/张（~144 张/h，1.28×）**，`auto` 按实测拐点定为 `N ≥ 8` 自动双卡。
+- **`image + LoRA` 支持落地与实测（2026-12-03 · `zimage` + 像素风 LoRA）**：`h3ctl kaggle image` 新增可重复 `--lora` 旗标与 `jobs.json` 逐条 `loras` 配置，支持 `hf:` / `ds:` / `https://` / 本地 `.safetensors` 自动打包私有 Kaggle Dataset 四种来源；Cell 2 动态串联 ComfyUI 原生 `LoraLoaderModelOnly`（通吃 `zimage` 与 `qwen21t`）。实机对比冒烟（`h3img-zimage-lora-smoke-1203-0906`，3/3，0.10h，0 CU，**peak RAM 22.6 GB**）：162.2 MB LoRA 下载软链 8s，同 seed 风格迁移 100% 生效，热态加 LoRA **36.1–40.0s/张**。
 - **文档同步**：更新 `docs/research/kaggle-image.md`、`docs/data/test-log.md`、`docs/TODO.md`、`docs/CAPABILITIES.md`、`kaggle/README.md` 与示例清单 `kaggle/jobs.image.example.json`。
 
-## [未发布] — 看板能力化（平台 × 能力一以贯之）
+### 看板能力化（平台 × 能力一以贯之）
 
 - **背景**：能力口径定为「平台（Colab/Kaggle）× 能力（生图/生视频/超分）」；`docs/CAPABILITIES.md` 为单一事实源。数据模型与筛选条先行落地（未提交），本轮补齐观测链的最后一公里。
 - **新增 · 生图预览**：Colab 生图产物（png/jpg/webp）经 `/files` 直出为任务卡缩略图（`previewReq.Still`），不再错走 mp4 抽帧链路，也不依赖 ffmpeg；点开看原图。
@@ -33,7 +43,7 @@
 - **新增 · 一键复制命令**：能力筛选条末尾「复制命令」按钮，按当前平台×能力复制对应 `h3ctl` 命令模板；纯前端剪贴板操作，保持只读铁律。
 - **验证**：Go 构建 + `h3api.py` py_compile + 前端 JS 语法校验通过；本地起板确认 `/api/state.capabilities` 六格、页面新元素就位。超分实机 before→after 待 L4/A100 验收。
 
-## [未发布] — 视频超分线（VSR）
+### 视频超分线（VSR · L4 × SeedVR2 3B FP8 主力定案）
 
 - **新增** `h3ctl upscale`：视频超分唯一用户入口。支持单文件/目录批量、短边分辨率、4n+1 batch、模型/量化切换、VAE tiling、BlockSwap、长视频分块；提交后自动轮询并把产物下载到 `outputs/<name>_<时间戳>/`。
 - **新增** `vsr` 档案：`bootstrap_h3.py` 定义 SeedVR2 3B FP8 + 共享 VAE + GGUF Q4 权重与 L4/A100/T4 机型 gate；`colab/vsr_engine.py` 作为 VM 侧正式引擎，跑 SeedVR2 CLI 后用 ffmpeg 无损回混原音轨并用 ffprobe 校验。

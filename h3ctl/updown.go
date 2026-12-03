@@ -155,6 +155,6 @@ func cmdDown(args []string) error {
 	if err != nil && !strings.Contains(strings.ToLower(out), "not found") {
 		return fmt.Errorf("释放 runtime: %s | %s", err, strings.TrimSpace(out))
 	}
-	okf("VM", "已释放(VM 盘权重随会话销毁; 产出已即时下载到本地 outputs/)")
+	okf("VM", "已释放(VM 盘权重随会话销毁; 产出已即时下载到 %s)", outputRoot(""))
 	return nil
 }

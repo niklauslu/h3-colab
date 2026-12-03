@@ -1,7 +1,7 @@
 # Kaggle T4×2 · H3 批处理线（视频 + 生图）
 
-> **生图线（2026-12-03 · `zimage` 单/双卡实机通过）**：统一走 Go 入口 `h3ctl kaggle image --profile zimage|qwen21t [--workers auto|1|2]`（ComfyUI 无头批处理，支持 t2i/edit 与 Web Dashboard 静帧预览）。
-> `zimage` 实测：冷启动 2m44s，单卡热态 **32.0s/张（~112 张/h）**，T4×2 双卡双端口并行有效 **~25s/张（~144 张/h，1.28×，peak RAM 27.1GB，0 CU）**；`--workers auto` 在 N ≥ 8 时自动双卡。批量示例见 `jobs.image.example.json`，完整方案与数据见 [`docs/research/kaggle-image.md`](../docs/research/kaggle-image.md)。
+> **生图线（2026-12-03 · `zimage` 单/双卡 + LoRA 实机通过）**：统一走 Go 入口 `h3ctl kaggle image --profile zimage|qwen21t [--workers auto|1|2] [--lora ...]`（ComfyUI 无头批处理，支持 t2i/edit、多 LoRA 叠加与 Web Dashboard 静帧预览）。
+> `zimage` 实测：冷启动 2m44s，单卡热态 **32.0s/张（~112 张/h）**，T4×2 双卡并行有效 **~25s/张（~144 张/h，1.28×，peak RAM 27.1GB）**，`--workers auto` 在 N ≥ 8 时自动双卡；LoRA（支持 `hf:`/`ds:`/`https://`/本地自动打包）热态 **36.1–40.0s/张（peak RAM 22.6GB，0 CU）**。批量示例见 `jobs.image.example.json`，精选样图见 [`samples/kaggle-zimage/`](../samples/kaggle-zimage/)，完整方案与数据见 [`docs/research/kaggle-image.md`](../docs/research/kaggle-image.md)。
 > 下方主体是已交付的视频线文档。
 
 ---
@@ -27,13 +27,13 @@ h3ctl kaggle gen --name demo --prompt-file 提示词.txt \
     --seed 42 --resolution 480p --aspect 9:16 --seconds 5 --variant fused
 h3ctl kaggle status            # 无参=最近一次推送
 h3ctl kaggle logs --follow <slug>
-h3ctl kaggle output <slug>     # 产物回 outputs/
+h3ctl kaggle output <slug>     # 产物回统一目录(默认 ~/.h3ctl/outputs/, 支持 --out/-p)
 h3ctl kaggle quota             # GPU 余量(45h/周)
 ```
 
 - 单条模式 `--name/--prompt-file/--ref…` 或批量 `--jobs jobs.json`（`prompt_file` 自动展开全文）
 - 旗标必须放在位置参数之前（Go flag 惯例，guard 会拦）
-- gen 全自动：预建外推 Dataset → 组 notebook → push → 轮询 → COMPLETE 后拉 `outputs/` 到本地 `outputs/<name>_<ts>/`
+- gen 全自动：预建外推 Dataset → 组 notebook → push → 轮询 → COMPLETE 后拉远端 `outputs/` 到本地统一产物目录（默认 `~/.h3ctl/outputs/<slug尾段>_<ts>/`，可通过 `h3ctl config set output_dir` 或 `--out` 自定义）
 - `--timeout` 缺省**按任务量自动估算**（kernel 执行上限，见下方坑清单）；`--dry-run` 只组 notebook 落盘供检查
 - 批量跑分镜最省：一个 kernel 连跑多条，模型只下载加载一次（全集 7 条 ≈1.5h 配额）
 

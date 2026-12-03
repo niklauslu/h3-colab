@@ -28,7 +28,8 @@ HF token 放 `colab/hf_token.txt`（gated 权重）。`h3ctl stations` 随时看
 | 「Kaggle 出一条草稿」 | `h3ctl kaggle gen --name X --prompt-file F.txt --ref 设定.jpg --seed 42 --resolution 480p --seconds 5`（零 CU, T4×2, 上限 720p; 详见 kaggle/README.md）|
 | 「Kaggle 批量生图」 | `h3ctl kaggle image --profile zimage --jobs jobs.image.json`（零 CU, ComfyUI 无头; 单卡 32s/张, N≥8 自动双卡 ~25s/张; `qwen21t` 支持 t2i/edit）|
 | 「批量出 N 条」 | 循环 `h3ctl gen`（换 seed 抽卡；同参重交=缓存命中秒回）|
-| 「把这条/这批视频超分到 1080p」 | `h3ctl upscale --input <文件或目录> --session vsr --resolution 1080`（自动建 VSR 站、回混音轨、下载到 outputs；**唯一用户入口**，详见 `h3-colab` skill 的「视频超分专项」）|
+| 「把这条/这批视频超分到 1080p」 | `h3ctl upscale --input <文件或目录> --session vsr --resolution 1080`（自动建 VSR 站、回混音轨、下载到统一产物目录；**唯一用户入口**，详见 `h3-colab` skill 的「视频超分专项」）|
+| 「改一下默认下载目录 / 清理缓存」 | `h3ctl config set output_dir <目录>`（默认 `~/.h3ctl/outputs`）；`h3ctl clean` 看占用，`h3ctl clean --outputs` / `--preview` 清理 |
 | 「换个方案」 | `h3ctl load <档案> h3`（盘上已有文件时 ~1-3min 纯换表）|
 | 「盘上有哪些方案」 | `h3ctl loaded h3` |
 | 「VM 日志看看」 | `h3ctl logs h3 --file setup`（或 comfy/api/err/daemon/all；--follow 跟踪）|
@@ -44,7 +45,7 @@ h3ctl gen --mode t2v|fl2v|ref2v|t2i|edit   模式（档案决定可用集）
                                            （73/90/107/124 … 362 帧 = 3.04 … 15.08s，改时长不必算帧数）
           --keyframe 图=0|-1（fl2v） --ref 图=image|video|audio（ref2v 1~3 张 / edit 1~2 张，可重复）
           [--lora 文件名] [--steps N] [--lora-strength 1.0]（turbo fl2v 切档）
-          [--width/--height] [--json]       产出自动下载 outputs/<name>_<时间戳>/
+          [--width/--height] [--out 目录] [--json]  产出自动下载到统一产物目录（默认 ~/.h3ctl/outputs/<name>_<时间戳>/）
 ```
 
 超分契约（与生图/生视频分离，走 `vsr` 档案 + `mode=upscale`，不经 ComfyUI /prompt）：

@@ -14,5 +14,19 @@
     "seed": 101,
     "width": 768,
     "height": 1344
+  },
+  {
+    "name": "shot_e01_pixel_lora",
+    "mode": "t2i",
+    "prompt": "Pixel art style. A red-robed woman holding a paper umbrella on a rainy Jiangnan stone street at night, glowing warm lanterns reflecting on wet cobblestones",
+    "seed": 101,
+    "width": 768,
+    "height": 1344,
+    "loras": [
+      {
+        "src": "hf:tarn59/pixel_art_style_lora_z_image_turbo:pixel_art_style_z_image_turbo.safetensors",
+        "strength": 0.85
+      }
+    ]
   }
 ]

@@ -76,6 +76,7 @@ func cmdGen(args []string) error {
 	width := fs.Int("width", 0, "宽(默认模板值)")
 	height := fs.Int("height", 0, "高")
 	name := fs.String("name", "", "产出目录名")
+	outDir := fs.String("out", "", "产物根目录(默认读 h3ctl config output_dir, 缺省 ~/.h3ctl/outputs)")
 	port := fs.Int("port", 8188, "本地隧道端口")
 	pollSec := fs.Float64("poll", 5, "轮询间隔(s)")
 	timeout := fs.Float64("timeout", 3600, "等待上限(s)")
@@ -235,7 +236,7 @@ func cmdGen(args []string) error {
 	if n == "" {
 		n = "gen"
 	}
-	dest := filepath.Join("outputs", fmt.Sprintf("%s_%s", n, time.Now().Format("20060102_150405")))
+	dest := filepath.Join(outputRoot(*outDir), fmt.Sprintf("%s_%s", n, time.Now().Format("20060102_150405")))
 	os.MkdirAll(dest, 0o755)
 	for _, f := range gjsonObjects(string(data), "files") {
 		fn := f["name"].(string)

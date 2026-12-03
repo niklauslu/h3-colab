@@ -114,6 +114,7 @@ func cmdKaggleImage(args []string) error {
 	steps := fs.Int("steps", 0, "采样步数(0=档案默认 8)")
 	workersFlag := fs.String("workers", "auto", "并行 GPU 数: auto|1|2(auto: zimage 且 ≥8 条自动双卡)")
 	jobsFile := fs.String("jobs", "", "批量任务清单 JSON(给了则忽略单条旗标)")
+	outDir := fs.String("out", "", "产物根目录(默认读 h3ctl config output_dir, 缺省 ~/.h3ctl/outputs)")
 	timeout := fs.Int("timeout", 0, "kernel 执行上限秒数(0=auto)")
 	dryRun := fs.Bool("dry-run", false, "只组 notebook 不推送")
 	refQualityF := fs.Int("ref-quality", 85, "参考图内联 JPEG 质量")
@@ -494,19 +495,19 @@ func cmdKaggleImage(args []string) error {
 		switch st {
 		case "COMPLETE":
 			okf(kaggleMod, "运行完成(%s)", time.Since(t0).Round(time.Second))
-			dest, err := kagglePull(full, "")
+			dest, err := kagglePullInRoot(full, *outDir)
 			if err != nil {
 				return err
 			}
-			return kaggleImageResumeIfMissing(*jobsFile, *name, prof.Name, *refMode, loraFlags, dest)
+			return kaggleImageResumeIfMissing(*jobsFile, *name, prof.Name, *refMode, loraFlags, *outDir, dest)
 		case "ERROR", "CANCEL", "CANCEL_ACKNOWLEDGED", "CANCEL_REQUESTED":
 			logs, _ := kaggleOutRetry("kernels", "logs", full)
 			warnf(kaggleMod, "kernel 非正常终态(%s), 尝试拉回已完成条目。日志尾部:\n%s", st, kaggleLogTail(logs))
-			dest, pullErr := kagglePull(full, "")
+			dest, pullErr := kagglePullInRoot(full, *outDir)
 			if pullErr != nil {
 				return fmt.Errorf("kernel %s 且产物拉取失败: %v", st, pullErr)
 			}
-			if err := kaggleImageResumeIfMissing(*jobsFile, *name, prof.Name, *refMode, loraFlags, dest); err != nil {
+			if err := kaggleImageResumeIfMissing(*jobsFile, *name, prof.Name, *refMode, loraFlags, *outDir, dest); err != nil {
 				return err
 			}
 			return fmt.Errorf("kernel %s(缺失条目已自动补做, 见上方输出)", st)
@@ -515,7 +516,7 @@ func cmdKaggleImage(args []string) error {
 }
 
 // kaggleImageResumeIfMissing — 生图批量终态后对照 batch_results.json 自动补做缺失条目
-func kaggleImageResumeIfMissing(jobsFile, name, profile, refMode string, loraFlags []string, dest string) error {
+func kaggleImageResumeIfMissing(jobsFile, name, profile, refMode string, loraFlags []string, outDir, dest string) error {
 	if jobsFile == "" || os.Getenv("H3_NO_RESUME") != "" {
 		return nil
 	}
@@ -584,6 +585,9 @@ func kaggleImageResumeIfMissing(jobsFile, name, profile, refMode string, loraFla
 	}
 	for _, lf := range loraFlags {
 		cmdArgs = append(cmdArgs, "--lora", lf)
+	}
+	if strings.TrimSpace(outDir) != "" {
+		cmdArgs = append(cmdArgs, "--out", outDir)
 	}
 	cmd := exec.Command(self, cmdArgs...)
 	cmd.Env = append(os.Environ(), "H3_NO_RESUME=1")

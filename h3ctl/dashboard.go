@@ -571,6 +571,9 @@ func cmdDashboard(args []string) error {
 	target := fmt.Sprintf("http://127.0.0.1:%d", chosen)
 	startf(dashMod, "%s (Ctrl-C 停; 只读不改在途任务)", target)
 	infof(dashMod, "数据目录 %s (state/runs/cache/preview 固定于此, 与启动目录无关)", h3ctlDir())
+	if outDir, src := resolveOutputDir(""); outDir != "" {
+		infof(dashMod, "产物目录 %s (来源: %s; h3ctl config set output_dir 可修改)", outDir, src)
+	}
 	if !*noOpen {
 		go dashOpenBrowser(target)
 	}

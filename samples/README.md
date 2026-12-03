@@ -1,7 +1,7 @@
-# 样片库（v0.1.2 · 2026-11-22 更新）
+# 样片库（2026-12-03 更新）
 
 > 全部为实测产出，复现参数见各目录与 `docs/data/test-log.md`。
-> 生图三档：A100（h3image）/ L4（qwen21t ~0.01 CU/条）/ T4（zimage ~0.02 CU/条）。
+> 生图档位：Colab A100（`h3image`）/ L4（`qwen21t` ~0.01 CU/条）/ T4（`zimage` ~0.02 CU/条）+ **Kaggle T4×2（`zimage` 0 CU，45h GPU/周，单卡 32s / 双卡 ~25s / LoRA 36–40s）**。
 
 ## 视频三模式（H3 · h3turbo/h3pika 配方 · A100 · 1344×768·124f·5s 带音频）
 
@@ -25,7 +25,27 @@
 - `qwen21t/inpaint_marked_crane.png` — 局部编辑（标记式）：红色标记区→白鹭群，标记外零扰动
 - `qwen21t/t2i_transparent_cup.png` — t2i 直接透明生成（茶杯，10s）
 
-## 生图便宜档·Z-Image-Turbo（zimage 配方 · T4 · 8步）
+## 生图便宜档·Z-Image-Turbo（Colab `zimage` 配方 · T4 · 8步）
 
 - `zimage/t2i_cat_snow_1024.png` — 文生图 1024²（冷跑 2m07s）
 - `zimage/t2i_hanfu_832x1216.png` — 竖版 832×1216（热 53s ≈0.02 CU）
+
+## Kaggle 生图线·Z-Image-Turbo（`h3ctl kaggle image` · T4×2 · 0 CU · 8步）
+
+> 完整参数与实测日志见 `docs/research/kaggle-image.md` 与 `docs/data/test-log.md`。
+
+- **单卡冒烟**（`h3img-zimage-smoke2-1202-1829`，0.09h）：
+  - `kaggle-zimage/smoke_char_sheet_1024.png` — 古装白衣剑客三视图设定板 1024²（冷态首载 96.3s）
+  - `kaggle-zimage/smoke_rain_street_768x1344.png` — 9:16 江南雨夜古街红衣回眸 768×1344（热态 **32.0s ⭐**，~112 张/h）
+- **T4×2 双卡双端口并行**（`h3img-zimage-dual6-1202-2154`，6/6，0.14h，peak RAM 27.1 GB）：
+  - `kaggle-zimage/dual_gpu0_bamboo_768x1344.png` — GPU 0 产出，竹林剑影 768×1344（热态 34.0s）
+  - `kaggle-zimage/dual_gpu1_cliff_768x1344.png` — GPU 1 并发产出，悬崖古亭 768×1344（热态并发 48.1s；双卡有效 **~25s/张**）
+- **Z-Image + LoRA 同 Seed 对比**（`h3img-zimage-lora-smoke-1203-0906`，3/3，0.10h，peak RAM 22.6 GB，LoRA：`tarn59/pixel_art_style_lora_z_image_turbo`）：
+  - `kaggle-zimage/lora_base_seed42_1024.png` → `kaggle-zimage/lora_pixel_085_seed42_1024.png` — 同 seed=42 对比：无 LoRA 写实原图（100.2s 冷态）vs 挂载像素风 LoRA @ 0.85（**40.0s**）
+  - `kaggle-zimage/lora_pixel_10_768x1344.png` — 9:16 竖屏像素风 LoRA @ 1.0（热态 **36.1s ⭐**）
+
+## 视频超分·SeedVR2（`h3ctl upscale` · Colab L4 · 3B FP8）
+
+> 完整实测数据与对比方法论见 `docs/data/vsr-benchmark.md`。
+
+- `vsr/test_h264_l4_full_2x.mp4` — **L4 主力档全片 2× 实测样片**（输入 `inputs/test_h264.mp4` 768×448·124帧·5.17s → 输出 **1536×896 / 24fps / 124 帧无损 + AAC 音轨回混**，全链路 589s / 9m53s / CU≈0.52）

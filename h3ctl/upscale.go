@@ -198,7 +198,7 @@ func cmdUpscale(args []string) error {
 	tiled := fs.Bool("tiled", false, "VAE encode+decode tiling(T4 必开)")
 	uniform := fs.Bool("uniform-batch", false, "末批补齐, 减少尾部时序伪影")
 	noAudio := fs.Bool("no-audio", false, "不回混原音轨(默认回混)")
-	outDir := fs.String("out", "outputs", "下载根目录")
+	outDir := fs.String("out", "", "产物根目录(默认读 h3ctl config output_dir, 缺省 ~/.h3ctl/outputs)")
 	pollSec := fs.Float64("poll", 10, "轮询间隔(s)")
 	timeout := fs.Float64("timeout", 10800, "单条等待上限(s)")
 	force := fs.Bool("force", false, "跳过本地机型预检")
@@ -223,10 +223,11 @@ func cmdUpscale(args []string) error {
 	if err := ensureVSRStation(*session, *machine, *port, *comfyPort, *force, *dryRun, *skipLoad); err != nil {
 		return err
 	}
+	resolvedOut := outputRoot(*outDir)
 	if *dryRun {
 		for _, f := range files {
 			fmt.Printf("  %s → %s/%s_*.mp4 (short=%d batch=%d)\n",
-				f, *outDir, strings.TrimSuffix(filepath.Base(f), filepath.Ext(f)), *resolution, *batchSize)
+				f, resolvedOut, strings.TrimSuffix(filepath.Base(f), filepath.Ext(f)), *resolution, *batchSize)
 		}
 		return nil
 	}
@@ -256,11 +257,11 @@ func cmdUpscale(args []string) error {
 		if _, err := waitUpscaleJob(*port, jid, *pollSec, *timeout); err != nil {
 			return err
 		}
-		dest := filepath.Join(*outDir, fmt.Sprintf("%s_%s", base, time.Now().Format("20060102_150405")))
+		dest := filepath.Join(resolvedOut, fmt.Sprintf("%s_%s", base, time.Now().Format("20060102_150405")))
 		if err := downloadUpscaleResult(*port, jid, dest); err != nil {
 			return err
 		}
 	}
-	okf("超分", "全部完成 %s → %s", time.Since(t0).Round(time.Second), *outDir)
+	okf("超分", "全部完成 %s → %s", time.Since(t0).Round(time.Second), resolvedOut)
 	return nil
 }

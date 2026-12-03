@@ -1,8 +1,8 @@
 # MiniMax H3 Colab/Kaggle Production Pipeline
 
-![version](https://img.shields.io/badge/version-0.2.1-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![deps](https://img.shields.io/badge/deps-stdlib--only%20%2B%20ComfyUI-orange)
+![version](https://img.shields.io/badge/version-0.3.0-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![deps](https://img.shields.io/badge/deps-stdlib--only%20%2B%20ComfyUI-orange)
 
-**v0.2.1** (2026-12-02) · Changelog: [docs/CHANGELOG.md](docs/CHANGELOG.md) · 中文文档: [README.zh-CN.md](README.zh-CN.md)
+**v0.3.0** (2026-12-03) · Changelog: [docs/CHANGELOG.md](docs/CHANGELOG.md) · 中文文档: [README.zh-CN.md](README.zh-CN.md)
 
 Run the open-source **MiniMax H3** video/image generation models on Google Colab (A100) and
 Kaggle (T4×2, free weekly quota) as a production line — one Go binary drives everything:

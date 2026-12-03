@@ -7,7 +7,7 @@ h3ctl upscale --input <文件|目录> [--session vsr] [--machine L4|A100|T4]
   [--resolution 1080] [--batch-size 17] [--model <registry key>]
   [--color wavelet|lab|...] [--blocks N] [--tile-size N] [--tile-overlap N]
   [--chunk-size N] [--temporal-overlap N] [--tiled] [--uniform-batch]
-  [--no-audio] [--out outputs] [--poll 10] [--timeout 10800]
+  [--no-audio] [--out <dir>] [--poll 10] [--timeout 10800]
   [--force] [--dry-run]
 ```
 

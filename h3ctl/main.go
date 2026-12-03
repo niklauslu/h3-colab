@@ -15,7 +15,7 @@ import (
 	"os"
 )
 
-const version = "0.2.1"
+const version = "0.3.0"
 
 const usage = `h3ctl — H3 生产管线控制端 v` + version + `
 
@@ -43,6 +43,8 @@ const usage = `h3ctl — H3 生产管线控制端 v` + version + `
                                        --follow 持续跟踪; h3ctl -v <命令> 开 DEBUG
   h3ctl dashboard [--port 18080]     本地 Web 实时看板(Kaggle 批处理线 + Colab VM 线, 只读)
                                        [--jobs X.json] 显式盯某清单 | --slug 盯某 kernel | --no-open
+  h3ctl config [show|get|set|unset]  配置管理(如 output_dir 统一产物目录, 默认 ~/.h3ctl/outputs)
+  h3ctl clean [--outputs|--preview]  清理已取走的产物目录与看板预览缓存(无参仅看占用, 支持 --older-than/--dry-run)
   ※ 控制台已由 ComfyUI 原生界面透传替代: 隧道自带 http://127.0.0.1:8189 (v0.1.1)
   h3ctl version                        版本
 `
@@ -84,6 +86,10 @@ func main() {
 		err = cmdLogs(rest)
 	case "dashboard":
 		err = cmdDashboard(rest)
+	case "config":
+		err = cmdConfig(rest)
+	case "clean":
+		err = cmdClean(rest)
 	case "version", "-v", "--version":
 		fmt.Println("h3ctl", version)
 	case "help", "-h", "--help":

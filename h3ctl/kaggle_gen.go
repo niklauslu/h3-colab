@@ -30,14 +30,14 @@ func cmdKaggle(args []string) error {
              --name N  --prompt-file F  --ref 图.jpg(≤3, fused)  --ref-names "谢临, 女主"
              --seed 42  --resolution 360p|480p|540p|720p  --aspect 9:16  --seconds 5
              --steps 4  --variant fused|pdmd|dmad|official  --jobs jobs.json(批量)
-             --timeout N(kernel 执行上限秒数, 缺省按任务量自动估算)  --dry-run
+             --out 目录(默认读 h3ctl config output_dir)  --timeout N(缺省自动估算)  --dry-run
   image      生图批处理(ComfyUI 无头): 支持 zimage(t2i, T4×2 双卡并行) / qwen21t(t2i|edit)
              --profile zimage|qwen21t  --mode t2i|edit  --workers auto|1|2  --name N
              --prompt "..." | --prompt-file F  --width 1024  --height 1024  --seed 42
-             --ref 画布.jpg [--ref 材料.jpg]  --jobs jobs.image.json(批量)  --timeout N  --dry-run
+             --ref 画布.jpg [--ref 材料.jpg]  --jobs jobs.image.json(批量)  --out 目录  --timeout N  --dry-run
   status [slug]       最新运行状态(无参读 ~/.h3ctl/kaggle_state.json)
   logs [slug] [--follow]   运行日志(RUNNING 期平台返回空, 属正常)
-  output [slug] [-p 目录]  拉取产物(429 自动退避)
+  output [slug] [--out|-p 目录]  拉取产物(429 自动退避)
   quota                GPU 配额
   list                 我的 kernels`)
 		return nil
@@ -106,7 +106,8 @@ func cmdKaggle(args []string) error {
 		}
 	case "output":
 		fs := flag.NewFlagSet("kaggle output", flag.ExitOnError)
-		dir := fs.String("p", "", "下载目录(默认 outputs/<slug 尾段>_<时间戳>)")
+		dir := fs.String("p", "", "下载目标目录(与 --out 同义; 缺省落 <output_dir>/<slug 尾段>_<时间戳>)")
+		outDir := fs.String("out", "", "下载目标目录(缺省落 <output_dir>/<slug 尾段>_<时间戳>)")
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
@@ -117,7 +118,11 @@ func cmdKaggle(args []string) error {
 		if err != nil {
 			return err
 		}
-		_, perr := kagglePull(slug, *dir)
+		target := expandPath(*outDir)
+		if target == "" {
+			target = expandPath(*dir)
+		}
+		_, perr := kagglePull(slug, target)
 		return perr
 	case "quota":
 		out, err := kaggleOut("quota")
@@ -156,6 +161,7 @@ func cmdKaggleGen(args []string) error {
 	shift := fs.Float64("shift", 3.0, "sigma shift")
 	variant := fs.String("variant", "fused", "fused|pdmd|dmad|official")
 	jobsFile := fs.String("jobs", "", "批量任务清单 JSON(给了则忽略单条旗标)")
+	outDir := fs.String("out", "", "产物根目录(默认读 h3ctl config output_dir, 缺省 ~/.h3ctl/outputs)")
 	timeout := fs.Int("timeout", 0, "kernel 执行上限秒数(缺省按任务量自动估算; 0=auto)")
 	dryRun := fs.Bool("dry-run", false, "只组 notebook 不推送")
 	refQualityF := fs.Int("ref-quality", 85, "参考图内联 JPEG 质量 shrinkInlineImg 重编码用; 大批次(≥6 张 unique)建议 60 以下压进 1MB")
@@ -432,21 +438,21 @@ func cmdKaggleGen(args []string) error {
 		switch st {
 		case "COMPLETE":
 			okf(kaggleMod, "运行完成(%s)", time.Since(t0).Round(time.Second))
-			dest, err := kagglePull(full, "")
+			dest, err := kagglePullInRoot(full, *outDir)
 			if err != nil {
 				return err
 			}
-			return kaggleResumeIfMissing(*jobsFile, *name, *variant, string(*refMode), dest)
+			return kaggleResumeIfMissing(*jobsFile, *name, *variant, string(*refMode), *outDir, dest)
 		case "ERROR", "CANCEL", "CANCEL_ACKNOWLEDGED", "CANCEL_REQUESTED":
 			// 超时被平台杀(timeout 上限 SIGKILL=exit 137, 11/24 实测)也会走 CANCEL_ACKNOWLEDGED;
 			// 已完成条目不丢(batch_results.json 与 mp4 均已落 /kaggle/working 并外推 Dataset), 拉回后自动补做缺失条
 			logs, _ := kaggleOutRetry("kernels", "logs", full)
 			warnf(kaggleMod, "kernel 非正常终态(%s), 尝试拉回已完成条目。日志尾部:\n%s", st, kaggleLogTail(logs))
-			dest, pullErr := kagglePull(full, "")
+			dest, pullErr := kagglePullInRoot(full, *outDir)
 			if pullErr != nil {
 				return fmt.Errorf("kernel %s 且产物拉取失败: %v", st, pullErr)
 			}
-			if err := kaggleResumeIfMissing(*jobsFile, *name, *variant, string(*refMode), dest); err != nil {
+			if err := kaggleResumeIfMissing(*jobsFile, *name, *variant, string(*refMode), *outDir, dest); err != nil {
 				return err
 			}
 			return fmt.Errorf("kernel %s(缺失条目已自动补做, 见上方输出)", st)
@@ -456,7 +462,7 @@ func cmdKaggleGen(args []string) error {
 
 // kaggleResumeIfMissing — 终态后对照 batch_results.json 找 ok!=true 的缺失条目, 起子进程 kernel 自动补做。
 // 仅 --jobs 批量模式生效; 子进程设 H3_NO_RESUME=1 防递归(补做轮再缺就报给人工)。
-func kaggleResumeIfMissing(jobsFile, name, variant, refMode, dest string) error {
+func kaggleResumeIfMissing(jobsFile, name, variant, refMode, outDir, dest string) error {
 	if jobsFile == "" || os.Getenv("H3_NO_RESUME") != "" {
 		return nil
 	}
@@ -516,12 +522,17 @@ func kaggleResumeIfMissing(jobsFile, name, variant, refMode, dest string) error 
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(self, "kaggle", "gen",
+	cmdArgs := []string{
+		"kaggle", "gen",
 		"--jobs", tmp.Name(),
-		"--name", name+"-resume",
+		"--name", name + "-resume",
 		"--variant", variant,
 		"--ref-mode", refMode,
-	)
+	}
+	if strings.TrimSpace(outDir) != "" {
+		cmdArgs = append(cmdArgs, "--out", outDir)
+	}
+	cmd := exec.Command(self, cmdArgs...)
 	cmd.Env = append(os.Environ(), "H3_NO_RESUME=1")
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -767,11 +778,18 @@ func kaggleRefsDataset(user, name string, jobs []map[string]any) (string, error)
 	return slug, nil
 }
 
-// kagglePull — 拉产物到 dest(空则自动落 outputs/<slug尾段>_<时间戳>), 打印 batch_results 摘要; 返回实际 dest
+// kagglePullInRoot — 拉产物到指定根目录(空则读 h3ctl config output_dir)下的 <slug尾段>_<时间戳>
+func kagglePullInRoot(slug, outRoot string) (string, error) {
+	parts := strings.Split(slug, "/")
+	dest := filepath.Join(outputRoot(outRoot), fmt.Sprintf("%s_%s", parts[len(parts)-1], time.Now().Format("20060102_150405")))
+	return kagglePull(slug, dest)
+}
+
+// kagglePull — 拉产物到 dest(空则自动落 <output_dir>/<slug尾段>_<时间戳>), 打印 batch_results 摘要; 返回实际 dest
 func kagglePull(slug, dest string) (string, error) {
 	if dest == "" {
 		parts := strings.Split(slug, "/")
-		dest = filepath.Join("outputs", fmt.Sprintf("%s_%s", parts[len(parts)-1], time.Now().Format("20060102_150405")))
+		dest = filepath.Join(outputRoot(""), fmt.Sprintf("%s_%s", parts[len(parts)-1], time.Now().Format("20060102_150405")))
 	}
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return "", err

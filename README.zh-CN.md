@@ -1,8 +1,8 @@
 # MiniMax H3 Colab/Kaggle 生产管线
 
-![version](https://img.shields.io/badge/version-0.2.1-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![deps](https://img.shields.io/badge/deps-stdlib--only%20%2B%20ComfyUI-orange)
+![version](https://img.shields.io/badge/version-0.3.0-blue) ![license](https://img.shields.io/badge/license-Apache--2.0-green) ![platform](https://img.shields.io/badge/platform-Google%20Colab%20%7C%20Kaggle-lightgrey) ![deps](https://img.shields.io/badge/deps-stdlib--only%20%2B%20ComfyUI-orange)
 
-**v0.2.1**（2026-12-02）· 变更记录见 [docs/CHANGELOG.md](docs/CHANGELOG.md) · English: [README.md](README.md)
+**v0.3.0**（2026-12-03）· 变更记录见 [docs/CHANGELOG.md](docs/CHANGELOG.md) · English: [README.md](README.md)
 
 一个 Go 二进制驱动全部：站点拉起、权重按需加载、生成、批量任务、实时看板——把开源的
 **MiniMax H3** 视频/图像生成模型在 Google Colab（A100）与 Kaggle（T4×2，每周免费配额）上跑成生产线。
