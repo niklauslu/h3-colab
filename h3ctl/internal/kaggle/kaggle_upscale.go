@@ -1,7 +1,8 @@
 package kaggle
 
 // kaggle_upscale.go — Kaggle T4×2 视频超分入口(唯一)。SeedVR2 GGUF Q4 + BlockSwap + VAE tiling。
-// 契约: 输入视频打包 Dataset → kernel clone CLI/拉权重 → 双卡各跑一条 → outputs + batch_results → 拉取。
+// 契约: 输入视频打包 Dataset → kernel clone CLI/拉权重 → 单进程 --cuda_device 0,1 原生多卡
+// (frame-level 并行 + temporal_overlap 边界混合) → outputs + batch_results → 拉取。
 // 不依赖 ComfyUI, 不经 SSH 隧道; 与 Colab h3ctl upscale 参数口径对齐。
 
 import (
@@ -29,31 +30,40 @@ var vsrDitModel = map[string]string{
 var vsrBlocks = map[string]int{"3b": 32, "7b": 36}
 
 type kaggleUpscaleJob struct {
-	Name       string `json:"name"`
-	Model      string `json:"model"` // 3b | 7b
-	Input      string `json:"input"` // kernel 内文件名(在 /kaggle/input/<ds>/ 下)
-	Resolution int    `json:"resolution"`
-	BatchSize  int    `json:"batch_size"`
-	Blocks     int    `json:"blocks"`
-	TileSize   int    `json:"tile_size"`
-	LoadCap    int    `json:"load_cap"` // >0 只处理前 N 帧(探路用)
-	Seed       int    `json:"seed"`
-	GPU        int    `json:"gpu"` // 0 | 1
-	Output     string `json:"output"`
-	Capability string `json:"capability"` // vsr
+	Name            string `json:"name"`
+	Model           string `json:"model"` // 3b | 7b
+	Input           string `json:"input"` // kernel 内文件名(在 /kaggle/input/<ds>/ 下)
+	Resolution      int    `json:"resolution"`
+	BatchSize       int    `json:"batch_size"`
+	Blocks          int    `json:"blocks"`
+	TileSize        int    `json:"tile_size"`
+	LoadCap         int    `json:"load_cap"` // >0 只处理前 N 帧(探路用)
+	Seed            int    `json:"seed"`
+	GPUs            int    `json:"gpus"`             // 1 | 2：2=单进程原生多卡(frame-level 并行)
+	TemporalOverlap int    `json:"temporal_overlap"` // GPU/批次边界混合帧数(0-16, 推荐 2-4)
+	ChunkSize       int    `json:"chunk_size"`       // >0 流式分块, 长视频控内存
+	PrependFrames   int    `json:"prepend_frames"`   // >0 片头补反转帧抑制起始 artifacts
+	UniformBatch    bool   `json:"uniform_batch"`    // 补齐末批为 4n+1
+	Output          string `json:"output"`
+	Capability      string `json:"capability"` // vsr
 }
 
 // cmdKaggleUpscale — 组 jobs → 上传输入 Dataset → 组 notebook → push → 轮询 → 拉产物
 func cmdKaggleUpscale(args []string) error {
 	fs := flag.NewFlagSet("kaggle upscale", flag.ExitOnError)
 	input := fs.String("input", "", "输入视频文件或目录(必填)")
-	profile := fs.String("profile", "3b,7b", "模型档(逗号分隔): 3b|7b|3b,7b(双卡并行各跑一条)")
+	profile := fs.String("profile", "3b", "模型档: 3b|7b(单任务单档, 由 --gpus 决定用几张卡)")
+	gpus := fs.Int("gpus", 2, "原生多卡数: 1=单卡 / 2=SeedVR2 --cuda_device 0,1(frame-level 并行+边界混合)")
 	session := fs.String("name", "", "任务名(产物目录与 slug 组成, 缺省取输入文件名)")
 	resolution := fs.Int("resolution", 896, "短边目标像素(768×448 横屏 896=2×)")
 	batchSize := fs.Int("batch-size", 9, "每批帧数, 必须 4n+1")
 	blocks := fs.Int("blocks", 0, "BlockSwap 数(0=按 profile 自动: 3b=32, 7b=36)")
 	tileSize := fs.Int("tile-size", 512, "VAE tile 尺寸(T4 必开 tiling)")
 	loadCap := fs.Int("load-cap", 0, "只处理前 N 帧(探路用, 0=全片)")
+	temporal := fs.Int("temporal-overlap", 3, "GPU/批次边界混合帧数(0-16, 官方推荐 2-4)")
+	chunkSize := fs.Int("chunk-size", 0, "每块帧数, >0 开流式(长视频控内存)")
+	prependFrames := fs.Int("prepend-frames", 0, "片头补反转帧数(0=关闭, 官方多卡示例用 4)")
+	uniformBatch := fs.Bool("uniform-batch", false, "补齐末批为 4n+1, 减少尾部 temporal artifacts")
 	seed := fs.Int64("seed", 42, "随机种子")
 	outDir := fs.String("out", "", "产物根目录(默认读 h3ctl config output_dir)")
 	timeout := fs.Int("timeout", 0, "kernel 执行上限秒数(0=按帧数自动估算)")
@@ -75,16 +85,18 @@ func cmdKaggleUpscale(args []string) error {
 	if (*batchSize-1)%4 != 0 || *batchSize < 1 {
 		return fmt.Errorf("--batch-size 必须 4n+1 (1,5,9,13,17,…), 收到 %d", *batchSize)
 	}
-	var profiles []string
-	for _, p := range strings.Split(*profile, ",") {
-		p = strings.TrimSpace(strings.ToLower(p))
-		if _, ok := vsrDitModel[p]; !ok {
-			return fmt.Errorf("--profile 仅 3b|7b(可逗号组合), 收到 %q", p)
-		}
-		profiles = append(profiles, p)
+	p := strings.TrimSpace(strings.ToLower(*profile))
+	if _, ok := vsrDitModel[p]; !ok {
+		return fmt.Errorf("--profile 仅 3b|7b(单任务单档; 多卡请用 --gpus), 收到 %q", *profile)
 	}
-	if len(profiles) > 2 {
-		return fmt.Errorf("--profile 最多两档(双 T4)")
+	if *gpus != 1 && *gpus != 2 {
+		return fmt.Errorf("--gpus 仅 1|2, 收到 %d", *gpus)
+	}
+	if *temporal < 0 || *temporal > 16 {
+		return fmt.Errorf("--temporal-overlap 范围 0-16, 收到 %d", *temporal)
+	}
+	if *chunkSize < 0 || *prependFrames < 0 {
+		return fmt.Errorf("--chunk-size / --prepend-frames 不能为负")
 	}
 
 	// ---- 输入文件清单(文件或目录) ----
@@ -113,30 +125,31 @@ func cmdKaggleUpscale(args []string) error {
 	} else {
 		inputs = []string{*input}
 	}
-	// 每个输入 × 每档 profile = 一条 job; 双档时 3b→GPU0, 7b→GPU1
-	jobs := make([]kaggleUpscaleJob, 0, len(inputs)*len(profiles))
+	// 每个输入一条 job; 多条视频串行, 每条视频内部由 --cuda_device 0,1 原生双卡并行。
+	jobs := make([]kaggleUpscaleJob, 0, len(inputs))
 	for _, ip := range inputs {
-		for pi, p := range profiles {
-			b := *blocks
-			if b == 0 {
-				b = vsrBlocks[p]
-			}
-			base := strings.TrimSuffix(filepath.Base(ip), filepath.Ext(ip))
-			name := base + "_" + p
-			jobs = append(jobs, kaggleUpscaleJob{
-				Name: name, Model: p, Input: filepath.Base(ip),
-				Resolution: *resolution, BatchSize: *batchSize, Blocks: b,
-				TileSize: *tileSize, LoadCap: *loadCap, Seed: int(*seed), GPU: pi % 2,
-				Output: "/kaggle/working/outputs/" + name + ".mp4", Capability: "vsr",
-			})
+		b := *blocks
+		if b == 0 {
+			b = vsrBlocks[p]
 		}
+		base := strings.TrimSuffix(filepath.Base(ip), filepath.Ext(ip))
+		name := fmt.Sprintf("%s_%s_g%d", base, p, *gpus)
+		jobs = append(jobs, kaggleUpscaleJob{
+			Name: name, Model: p, Input: filepath.Base(ip),
+			Resolution: *resolution, BatchSize: *batchSize, Blocks: b,
+			TileSize: *tileSize, LoadCap: *loadCap, Seed: int(*seed),
+			GPUs: *gpus, TemporalOverlap: *temporal, ChunkSize: *chunkSize,
+			PrependFrames: *prependFrames, UniformBatch: *uniformBatch,
+			Output: "/kaggle/working/outputs/" + name + ".mp4", Capability: "vsr",
+		})
 	}
 
 	name := *session
 	if name == "" {
 		name = strings.TrimSuffix(filepath.Base(inputs[0]), filepath.Ext(inputs[0]))
 	}
-	// timeout 估算: 冷启动 600s + 权重下载(3B 2GB/7B 4.76GB ~180s) + 每 job 按 12s/帧×124帧×档系数
+	// timeout 估算: 冷启动 600s + 权重下载(3B 2GB/7B 4.76GB ~180s) + 每 job 按 12s/帧×124帧×档系数;
+	// 原生双卡 frame-level 并行按 0.65× 折算(重叠帧与共享 PCIe/RAM 会吃掉部分收益, 待实测校准)。
 	if *timeout == 0 {
 		est := 600 + 180
 		for _, j := range jobs {
@@ -144,10 +157,13 @@ func cmdKaggleUpscale(args []string) error {
 			if j.Model == "7b" {
 				coef = 2.5 // 7B Q4 在 T4 上约 3B 的 2–3×(待实测校准)
 			}
+			if j.GPUs == 2 {
+				coef *= 0.65
+			}
 			est += int(12*124*coef) + 120
 		}
 		*timeout = est + est/3
-		logx.Infof(kaggleMod, "timeout 自动估算: %ds (%d jobs)", *timeout, len(jobs))
+		logx.Infof(kaggleMod, "timeout 自动估算: %ds (%d jobs, gpus=%d)", *timeout, len(jobs), *gpus)
 	}
 
 	user, err := kaggleUser()
@@ -190,15 +206,13 @@ func cmdKaggleUpscale(args []string) error {
 	if err != nil {
 		return err
 	}
-	models := map[string]bool{}
-	for _, p := range profiles {
-		models[p] = true
-	}
+	models := map[string]bool{p: true}
 	inputMount := mountBase(user, inputDS)
 	cell1 := buildKaggleVSRCell1(models)
-	cell2 := buildKaggleVSRCell2(string(runner), string(jb), inputMount, len(profiles))
-	md := fmt.Sprintf(`<h2>🎬 SeedVR2 视频超分（h3ctl kaggle upscale · %s）</h2>
-<p>T4×2 并行: 3B/7B GGUF Q4_K_M + BlockSwap + VAE tiling, 自动回混音轨。设置: Accelerator = GPU T4 x2 · Internet = On · Save &amp; Run All。</p>`, *profile)
+	cell2 := buildKaggleVSRCell2(string(runner), string(jb), inputMount, *gpus)
+	md := fmt.Sprintf(`<h2>🎬 SeedVR2 视频超分（h3ctl kaggle upscale · %s · %d GPU）</h2>
+<p>%s GGUF Q4_K_M + BlockSwap + VAE tiling, 自动回混音轨。多卡模式: 单进程 <code>--cuda_device %s</code> 原生 frame-level 并行, GPU 边界 <code>temporal_overlap=%d</code> 混合; 每条视频内部双卡, 多条视频串行。设置: Accelerator = GPU T4 x2 · Internet = On · Save &amp; Run All。</p>`,
+		p, *gpus, strings.ToUpper(p), cudaDeviceArg(*gpus), *temporal)
 	nb := map[string]any{
 		"cells": []map[string]any{
 			{"cell_type": "markdown", "metadata": map[string]any{}, "source": []string{md}},
@@ -241,8 +255,8 @@ func cmdKaggleUpscale(args []string) error {
 		return err
 	}
 	if *dryRun {
-		logx.Okf(kaggleMod, "dry-run: notebook 就绪 %s (%d jobs, %d 档, %d 视频, %.1fKB)",
-			workDir, len(jobs), len(profiles), len(inputs), float64(len(nbBody))/1024)
+		logx.Okf(kaggleMod, "dry-run: notebook 就绪 %s (%d jobs, %s×%d GPU, %d 视频, %.1fKB)",
+			workDir, len(jobs), strings.ToUpper(p), *gpus, len(inputs), float64(len(nbBody))/1024)
 		return nil
 	}
 
@@ -376,8 +390,18 @@ dl("cmeka/SeedVR2-GGUF", "seedvr2_ema_7b-Q4_K_M.gguf", MD)
 	return b.String()
 }
 
-// buildKaggleVSRCell2 — 写 runner → 双卡并行跑 jobs → 结果落盘
-func buildKaggleVSRCell2(runner, jobsJSON, inputMount string, workers int) string {
+// cudaDeviceArg — CLI --cuda_device 值: 2 卡传 "0,1", 单卡传 "0"。
+func cudaDeviceArg(gpus int) string {
+	if gpus > 1 {
+		return "0,1"
+	}
+	return "0"
+}
+
+// buildKaggleVSRCell2 — 写 runner → 每条视频用单进程原生多卡跑 → 结果落盘。
+// 关键: 不再按 GPU 拆成两个独立进程(那是"两张卡各跑一条视频", 不是原生多卡)。
+// SeedVR2 CLI 自己 spawn worker, 用 --cuda_device 0,1 做 frame-level 并行与边界混合。
+func buildKaggleVSRCell2(runner, jobsJSON, inputMount string, gpus int) string {
 	tpl := `import os, sys, json, subprocess, time
 RUNNER_CODE = r'''__RUNNER__'''
 with open("/kaggle/tmp/run_seedvr2.py", "w", encoding="utf-8") as f:
@@ -385,6 +409,7 @@ with open("/kaggle/tmp/run_seedvr2.py", "w", encoding="utf-8") as f:
 
 JOBS = json.loads(r'''__JOBS__''')
 INPUT_MOUNT = "__INPUT_MOUNT__"
+CUDA_DEVICES = "__CUDA_DEVICES__"
 DIT = {"3b": "seedvr2_ema_3b-Q4_K_M.gguf", "7b": "seedvr2_ema_7b-Q4_K_M.gguf"}
 for j in JOBS:
     j["input_path"] = INPUT_MOUNT + "/" + j["input"]
@@ -392,27 +417,34 @@ for j in JOBS:
 os.makedirs("/kaggle/working/outputs", exist_ok=True)
 open("/kaggle/working/outputs/batch_results.json", "w").close()
 
-# 按 GPU 分组, 同卡串行; 双卡并行(3B/7B 各一卡)
-from concurrent.futures import ThreadPoolExecutor
-def run_on_gpu(gpu):
-    mine = [j for j in JOBS if j.get("gpu", 0) == gpu]
-    for j in mine:
-        cmd = [sys.executable, "-u", "/kaggle/tmp/run_seedvr2.py",
-               "--video", j["input_path"], "--output", j["output"],
-               "--name", j["name"], "--dit-model", DIT[j["model"]],
-               "--resolution", str(j["resolution"]), "--batch-size", str(j["batch_size"]),
-               "--blocks", str(j["blocks"]), "--tile-size", str(j["tile_size"])]
-        if j.get("load_cap", 0) > 0:
-            cmd += ["--load-cap", str(j["load_cap"])]
-        env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu),
-                   PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
-        print(f"🚀 GPU {gpu}: {j['name']} start", flush=True)
-        t = time.time()
-        p = subprocess.run(cmd, env=env)
-        print(f"✅ GPU {gpu}: {j['name']} rc={p.returncode} wall={time.time()-t:.0f}s", flush=True)
+print(f"🖥️ 原生多卡模式: CUDA_VISIBLE_DEVICES={CUDA_DEVICES}, --cuda_device {CUDA_DEVICES}", flush=True)
+print("   SeedVR2 frame-level 并行: 视频按帧分段 → 每卡独立 encode/upscale/decode → temporal_overlap 边界混合", flush=True)
 
-with ThreadPoolExecutor(max_workers=__WORKERS__) as pool:
-    list(pool.map(run_on_gpu, range(__WORKERS__)))
+# 每条视频一个进程; 多卡在该进程内部由 SeedVR2 CLI 原生调度。
+for j in JOBS:
+    cmd = [sys.executable, "-u", "/kaggle/tmp/run_seedvr2.py",
+           "--video", j["input_path"], "--output", j["output"],
+           "--name", j["name"], "--dit-model", DIT[j["model"]],
+           "--cuda-device", CUDA_DEVICES,
+           "--resolution", str(j["resolution"]), "--batch-size", str(j["batch_size"]),
+           "--blocks", str(j["blocks"]), "--tile-size", str(j["tile_size"]),
+           "--temporal-overlap", str(j.get("temporal_overlap", 3))]
+    if j.get("gpus", 1) > 1:
+        print("  ⚠️ 双卡: 每卡加载完整模型副本, VRAM/RAM 约 2×; overlap 边界有冗余帧", flush=True)
+    if j.get("load_cap", 0) > 0:
+        cmd += ["--load-cap", str(j["load_cap"])]
+    if j.get("chunk_size", 0) > 0:
+        cmd += ["--chunk-size", str(j["chunk_size"])]
+    if j.get("prepend_frames", 0) > 0:
+        cmd += ["--prepend-frames", str(j["prepend_frames"])]
+    if j.get("uniform_batch", False):
+        cmd += ["--uniform-batch"]
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES=CUDA_DEVICES,
+               PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
+    print(f"🚀 {j['name']} ({j['model']}, gpus={j.get('gpus', 1)}) start", flush=True)
+    t = time.time()
+    p = subprocess.run(cmd, env=env)
+    print(f"✅ {j['name']} rc={p.returncode} wall={time.time()-t:.0f}s", flush=True)
 
 print("\n==== batch_results.json ====", flush=True)
 print(open("/kaggle/working/outputs/batch_results.json").read(), flush=True)
@@ -420,6 +452,6 @@ print(open("/kaggle/working/outputs/batch_results.json").read(), flush=True)
 	s := strings.ReplaceAll(tpl, "__RUNNER__", runner)
 	s = strings.ReplaceAll(s, "__JOBS__", jobsJSON)
 	s = strings.ReplaceAll(s, "__INPUT_MOUNT__", inputMount)
-	s = strings.ReplaceAll(s, "__WORKERS__", fmt.Sprintf("%d", workers))
+	s = strings.ReplaceAll(s, "__CUDA_DEVICES__", cudaDeviceArg(gpus))
 	return s
 }

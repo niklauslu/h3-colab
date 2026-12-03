@@ -36,7 +36,7 @@ func CmdKaggle(args []string) error {
              --seed 42  --resolution 360p|480p|540p|720p  --aspect 9:16  --seconds 5
              --steps 4  --variant fused|pdmd|dmad|official  --jobs jobs.json(批量)
              --out 目录(默认读 h3ctl config output_dir)  --timeout N(缺省自动估算)  --dry-run
-  upscale    视频超分批处理(SeedVR2 GGUF Q4, T4×2 双卡并行): 3B/7B 各占一卡, 自动回混音轨
+  upscale    视频超分批处理(SeedVR2 GGUF Q4, T4×2 原生多卡): 单任务 --cuda_device 0,1 frame-level 并行+边界混合, 自动回混音轨
              --input 视频|目录  --profile 3b|7b|3b,7b  --name N  --resolution 896
              --batch-size 9  --blocks 0(自动32/36)  --tile-size 512  --load-cap N(探路只跑前N帧)  --out 目录  --timeout N  --dry-run
   image      生图批处理(ComfyUI 无头): 支持 zimage(t2i, T4×2 双卡并行) / qwen21t(t2i|edit)

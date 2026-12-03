@@ -7,6 +7,15 @@
 
 # Changelog
 
+## Unreleased
+
+### Kaggle 视频超分改为 SeedVR2 原生多卡（frame-level 并行）
+
+- `h3ctl kaggle upscale` 从“3B 占 GPU0 / 7B 占 GPU1 两条独立任务”改为**单任务单进程 `--cuda_device 0,1`**：SeedVR2 CLI 原生 frame-level 并行，两张 T4 各加载完整模型副本独立跑四阶段，边界用 `temporal_overlap`（默认 3 帧）混合；多条视频串行。
+- 新参数：`--gpus 1|2`（默认 2，`1` 为单卡基线）、`--temporal-overlap`（0–16，推荐 2–4）、`--chunk-size`、`--prepend-frames`、`--uniform-batch`；`--profile` 收敛为单档 `3b|7b`（多卡由 `--gpus` 控制，不再逗号组合）。
+- `runtime/kaggle/engine/run_seedvr2.py` 透传 `--cuda_device` / `--prepend_frames`；notebook markdown 与 dry-run 日志同步标注原生多卡语义。
+- 文档同步：`docs/CAPABILITIES.md`、`docs/TODO.md`、`docs/data/vsr-benchmark.md`、`docs/research/video-super-resolution.md`、`skills/h3-colab/SKILL.md`。**待实测**，未产出新性能数据。
+
 ## [0.3.3] - 2026-12-03
 
 ### 生图全链路收官：Colab/Kaggle 多 LoRA + 双平台超分(2×/4×) + Kaggle `qwen21t` T4×2 跨卡常驻

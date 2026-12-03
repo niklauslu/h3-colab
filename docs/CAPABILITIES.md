@@ -9,7 +9,7 @@
 |---|---|---|
 | **生视频** | ✅ `h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` |
 | **生图** | ✅ `qwen21t` × L4 / `zimage` × T4 / `h3image` × A100（**多 `--lora` + `--upscale 2x\|4x` 均已实机通过**）<br>入口 `h3ctl gen --mode t2i\|edit\|iupscale` | ✅ 无头 ComfyUI：**`qwen21t` T4×2 跨卡常驻（t2i 热态 26s/张 ⭐ · 中文/RGBA/单双图编辑全通）** / `zimage`（单卡 32s · 双卡 ~25s · LoRA 36–40s）<br>入口 `h3ctl kaggle image` |
-| **视频超分** | ✅ **主力方案已定**：`vsr` × **L4 双档**（3B FP8 9m53s/CU≈0.52 吞吐主力 · 7B FP8 11m30s/CU≈0.46 画质优选）；T4 仅兼容兜底<br>入口 `h3ctl upscale` | 🟡 未评估<br>Kaggle 3B/7B 代码已就位待实测 |
+| **视频超分** | ✅ **主力方案已定**：`vsr` × **L4 双档**（3B FP8 9m53s/CU≈0.52 吞吐主力 · 7B FP8 11m30s/CU≈0.46 画质优选）；T4 仅兼容兜底<br>入口 `h3ctl upscale` | 🟡 **原生多卡待实测**：SeedVR2 `--cuda_device 0,1` 单任务 frame-level 并行 + `temporal_overlap=3` 边界混合，GGUF Q4 + BlockSwap + VAE tiling，零 CU<br>入口 `h3ctl kaggle upscale` |
 
 图例：✅ 可用 · 🟡 规划/未评估 · ⛔ 不可用。
 
@@ -70,9 +70,12 @@
 - 看板：`/api/state.capabilities` 中 Kaggle 生图已启 `ready`，支持能力筛选、PNG 静帧预览直出与一键复制命令。
 - 详情与实测数据见 `research/kaggle-image.md`。
 
-### Kaggle · 超分（规划中）
+### Kaggle · 超分（原生多卡代码就绪，待实测）
 
-- T4 无 BF16/FP8，SeedVR2 GGUF 路径与每周配额代价待评估；Colab T4 已验证可行但不代表 Kaggle notebook 环境可行。
+- T4 `sm_75` 无 BF16/FP8，走 GGUF Q4_K_M + BlockSwap + VAE tiling；Colab T4 已验证可行但不代表 Kaggle notebook 环境可行。
+- **多卡语义**：`h3ctl kaggle upscale --input X.mp4 --profile 3b|7b --gpus 2` 是**同一任务原生双卡**——SeedVR2 CLI 的 `--cuda_device 0,1` 把视频按帧分段，两张卡各加载完整模型副本独立跑 encode→upscale→decode，再由 CLI 在 GPU 边界做 `temporal_overlap`（默认 3 帧，官方推荐 2–4）混合。**不是**“3B 占 GPU0 / 7B 占 GPU1 两条独立视频”，也不是张量/流水线切分。
+- 多条视频输入时逐条串行；`--gpus 1` 退化为单卡基线，便于做同输入可比测试。可选 `--chunk-size`（长视频控内存）、`--prepend-frames 4`（抑制片头 artifacts）、`--uniform-batch`（补齐末批）。
+- 代价：每卡完整模型副本，显存/主机 RAM 约占 2×；重叠边界有冗余帧，短片（<100 帧）加载开销可能抵消收益。实测数据回写 `docs/data/vsr-benchmark.md` 后才升级状态。
 
 ## 看板如何对应
 
@@ -108,6 +111,7 @@
 | Colab 超分 | `h3ctl upscale --input X.mp4` |
 | Kaggle 生视频 | `h3ctl kaggle gen …` |
 | Kaggle 生图 | `h3ctl kaggle image --profile zimage\|qwen21t …` |
+| Kaggle 超分（原生多卡） | `h3ctl kaggle upscale --input X.mp4 --profile 3b --gpus 2` |
 | 看板 | `h3ctl dashboard` |
 | 产物目录配置 / 清理 | `h3ctl config [set output_dir <目录>]` / `h3ctl clean [--outputs\|--preview]` |
 | agent 能力说明 | `skills/h3-colab/SKILL.md`（**唯一 skill，配合 `h3ctl`**，含超分专项）、`docs/guides/agent-manual.md`（全量） |

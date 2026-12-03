@@ -41,7 +41,7 @@
 | 1 | `[ ]` 本机 M4 × FlashVSR MLX 冒烟 | 本机 M4 32GB 跑通 MLX 移植，实测速度；本轮优先云端故暂缓 | 0 |
 | 2 | `[x]` Colab SeedVR2 标杆评测 | **四组实测完成并定案**：T4 全片 2h24min / L4 短样本 2m17s / **L4 3B 全片 9m53s（实验 A，124 帧同输入，≈14.7×）** / **L4 7B 全片 11m30s（实验 D，CU≈0.46，画质更优）**，均 2× + 音轨回混。已建立对比契约；**实验 B/C 于 12-03 取消**（L4 已达标，无需拆 GPU 单项差/画质盲测）。见 `data/vsr-benchmark.md` | 0 |
 | 3 | `[x]` 选型收敛与 `h3ctl` 集成 | **已落地并端到端验证，方案定案**：`vsr` 档案 + 机型 gate + `h3ctl upscale`（建站/加载/上传/提交/轮询/下载/音轨回混）+ `h3-colab` skill 超分专项；**L4 × SeedVR2 双档定案**：3B FP8 吞吐主力（`--tiled --blocks 16`）、7B FP8 画质优选（`--blocks 32` + 混合精度权重名） | 1/2 |
-| 4 | `[ ]` Kaggle T4 线评估（可选） | T4 × Colab 已验证可行但仅兜底；Kaggle 线尚未评估。`h3ctl kaggle upscale` 代码已就位（未提交），7B 须用混合精度权重名；先跑 25 帧短样本探路避 9h kernel 上限。非阻塞，主力走 Colab L4 | 3 |
+| 4 | `[ ]` Kaggle T4×2 原生多卡评估（零 CU） | `h3ctl kaggle upscale` 已改为**单任务原生多卡**：SeedVR2 CLI `--cuda_device 0,1` frame-level 并行 + `temporal_overlap=3` 边界混合（非“3B/7B 各占一卡”两条独立视频）；`--gpus 1` 保留单卡基线。权重走 GGUF Q4_K_M（非 Colab FP8 混合精度名）。先跑 `--load-cap 25` 短样本探路避 kernel 上限，实测数据回写 `data/vsr-benchmark.md`。非阻塞，主力仍走 Colab L4 | 3 |
 
 ---
 

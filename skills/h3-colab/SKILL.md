@@ -33,7 +33,7 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 | Colab | 视频超分 | ✅ 主力已定 | `vsr` × **L4**（SeedVR2 3B FP8，124 帧 9m53s / CU≈0.52）；T4 仅兼容兜底 | `h3ctl upscale --input <文件\|目录> --session vsr --resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16` |
 | Kaggle | 生视频 | ✅ | Wan2GP H3 × T4×2，零 CU（45h/周），480p/720p | `h3ctl kaggle gen --name X --prompt-file F.txt …` |
 | Kaggle | 生图 | ✅ | `zimage`（单卡 32s / 双卡 ~25s / LoRA 36–40s）/ `qwen21t` × T4×2，ComfyUI 无头批处理 | `h3ctl kaggle image --profile zimage\|qwen21t [--workers auto\|1\|2] [--lora …] --name X --prompt "…"` |
-| Kaggle | 视频超分 | 🟡 未评估 | T4 `sm_75` 兼容与配额代价未知 | — |
+| Kaggle | 视频超分 | 🟡 代码就绪待实测 | **原生多卡**：SeedVR2 CLI `--cuda_device 0,1` frame-level 并行（`temporal_overlap=3` 边界混合），GGUF Q4 + BlockSwap + VAE tiling，零 CU | `h3ctl kaggle upscale --input <文件\|目录> --profile 3b\|7b --gpus 2 --resolution 896 --batch-size 9 --temporal-overlap 3` |
 
 路由默认值：t2v → `h3pika` · fl2v → `h3turbo` 4 步 · ref2v → `h3pika` · 生图/中文/编辑 → `qwen21t` × L4（或 Kaggle `zimage` 0 CU）· 超分 → `vsr` × L4 · Kaggle 视频草稿 → T4×2 零 CU。
 
@@ -72,6 +72,8 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 | T4 | 15GB | `--machine T4 --tiled --blocks 16 --batch-size 5 --tile-size 512 --chunk-size 25 --model seedvr2_ema_3b-Q4_K_M.gguf --resolution 896` | 仅兼容验证：124 帧 2× 耗时 8637s（≈2h24min），只作兜底 |
 
 **选档规则**：批量/时效优先 → 3B；人脸特写/毛发织物/成片交付 → 7B。两档同为 L4、同分辨率、同 batch/tiling，仅模型与 blocks 不同。
+
+**Kaggle 原生多卡（零 CU，代码就绪待实测）**：不再是“3B 占 GPU0、7B 占 GPU1 两条独立任务”，而是**单任务单进程** `h3ctl kaggle upscale --input X.mp4 --profile 3b --gpus 2`：SeedVR2 CLI `--cuda_device 0,1` 做 frame-level 并行（视频按帧分段、每卡完整模型副本独立跑 encode→upscale→decode、CLI 在边界用 `--temporal-overlap 3` 混合）。多条视频串行；`--gpus 1` 可退化单卡做基线。注意每卡都要放完整 DiT/VAE，VRAM/RAM ≈ 2×，短片（<100 帧）模型加载开销可能抵消并行收益；长视频可加 `--chunk-size` 控内存，片头 artifacts 可加 `--prepend-frames 4`。
 
 `--resolution` 是**短边像素**：768×448 横屏 `1080` 得 1851×1080，`896` 才是 2×（1536×896）。竖屏 1080×1920 需先裁切/补边，不属纯超分，先问用户。
 

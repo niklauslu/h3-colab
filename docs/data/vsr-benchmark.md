@@ -165,4 +165,4 @@ h3ctl upscale --input <视频|目录> --session vsr --resolution 896 \
 - **实验 B（同模型剥 GPU 差）/ 实验 C（同帧画质盲测）：2026-12-03 用户决定取消**。理由：L4 方案已满足生产需要，14.7× 的量级结论足够指导选型，进一步拆解 GPU 单项差异对落地无增量价值。
 - **7B 档已实测（12-03，实验 D）并纳入双档方案**，不再是"未来可选"。
 - 其余非阻塞候选（FlashVSR 对照、A100 档）留作未来可选优化，不影响当前主力方案。FlashVSR 已判定不测：画质不如 SeedVR2，且其 Block-Sparse-Attention 需 `sm_80+`，T4 是 `sm_75` 加速失效，双重劣势。
-- **Kaggle 双 T4 的 3B/7B 实测待做**：Kaggle 侧 `h3ctl kaggle upscale` 代码已就位（未提交），7B 必须用与 Colab 相同的混合精度权重名 `..._mixed_block35_fp16.safetensors`；先跑 25 帧短样本探路，避免 7B 全片撞 Kaggle 9h kernel 上限。
+- **Kaggle 双 T4 实测待做（原生多卡）**：Kaggle 侧 `h3ctl kaggle upscale` 已改为**单任务原生多卡**——SeedVR2 CLI `--cuda_device 0,1` frame-level 并行，同一视频按帧分段给两张 T4，各自完整模型副本独立 encode→upscale→decode，CLI 在边界用 `temporal_overlap=3` 混合；不是“3B 占 GPU0 / 7B 占 GPU1 两条独立视频”。权重走 T4 可跑的 GGUF Q4_K_M（`cmeka/SeedVR2-GGUF`），**不是** Colab 的 FP8 混合精度名。命令：`h3ctl kaggle upscale --input X.mp4 --profile 3b --gpus 2 --resolution 896 --batch-size 9 --temporal-overlap 3`；先跑 `--load-cap 25` 短样本探路，`--gpus 1` 作同输入单卡基线，避免 7B 全片撞 Kaggle kernel 上限。实测数据回写本文件后才升级状态。

@@ -2,7 +2,8 @@
 """Kaggle T4 视频超分引擎 — SeedVR2 inference_cli.py wrapper.
 
 NOT a user-facing script. The only user entry point is `h3ctl kaggle upscale`.
-每个进程处理一条视频；Go 侧用 CUDA_VISIBLE_DEVICES 让 3B/7B 各占一张 T4。
+每个进程处理一条视频；多卡由 SeedVR2 CLI 的 --cuda_device 0,1 原生调度
+(frame-level 并行 + temporal_overlap 边界混合)，不是两条视频各占一卡。
 产物落 /kaggle/working/outputs/，逐条打 BATCH_RESULT 行供 notebook 外推 Dataset。
 
 权重策略(Kaggle T4 sm_75 无 FP8/BF16):
@@ -47,6 +48,7 @@ def main():
     ap.add_argument("--output", required=True, help="最终 mp4 绝对路径")
     ap.add_argument("--name", default="", help="产物逻辑名(用于 BATCH_RESULT name)")
     ap.add_argument("--dit-model", required=True, help="DiT 权重文件名(在 MODEL_DIR)")
+    ap.add_argument("--cuda-device", default="0", help="SeedVR2 原生多卡: 0 或 0,1 (frame-level 并行)")
     ap.add_argument("--resolution", type=int, default=896, help="短边目标像素")
     ap.add_argument("--batch-size", type=int, default=9, help="必须 4n+1")
     ap.add_argument("--color", default="wavelet")
@@ -56,7 +58,8 @@ def main():
     ap.add_argument("--tile-overlap", type=int, default=64)
     ap.add_argument("--chunk-size", type=int, default=0)
     ap.add_argument("--load-cap", type=int, default=0, help="只处理前 N 帧(探路用, 0=全片)")
-    ap.add_argument("--temporal-overlap", type=int, default=3)
+    ap.add_argument("--temporal-overlap", type=int, default=3, help="GPU/批次边界混合帧数(0-16, 推荐 2-4)")
+    ap.add_argument("--prepend-frames", type=int, default=0, help="片头补反转帧数(多卡官方示例用 4)")
     ap.add_argument("--uniform-batch", action="store_true")
     ap.add_argument("--skip-audio", action="store_true")
     ap.add_argument("--seed", type=int, default=42)
@@ -93,12 +96,15 @@ def main():
             "--attention_mode", a.attention,
             "--dit_model", a.dit_model,
             "--model_dir", MODEL_DIR,
+            "--cuda_device", a.cuda_device,
             "--seed", str(a.seed),
         ]
         if a.chunk_size > 0:
             cmd += ["--chunk_size", str(a.chunk_size)]
         if a.load_cap > 0:
             cmd += ["--load_cap", str(a.load_cap)]
+        if a.prepend_frames > 0:
+            cmd += ["--prepend_frames", str(a.prepend_frames)]
         if a.uniform_batch:
             cmd += ["--uniform_batch_size"]
         if a.blocks > 0:
@@ -112,6 +118,7 @@ def main():
             "--vae_decode_tile_size", str(a.tile_size),
             "--vae_decode_tile_overlap", str(a.tile_overlap),
         ]
+        log(f"CUDA devices: {a.cuda_device} (temporal_overlap={a.temporal_overlap})")
         log(f"$ {' '.join(cmd)}")
         rc = subprocess.call(cmd, cwd=CLI_DIR)
         if rc != 0:

@@ -156,3 +156,18 @@ AI 生成视频超分与传统老片修复的核心区别在于：**不能引入
   - ComfyUI 视频超分指南：[docs.comfy.org/tutorials/utility/video-upscale](https://docs.comfy.org/tutorials/utility/video-upscale) · [The Complete AI Upscaling Handbook](https://blog.comfy.org/p/upscaling-in-comfyui)
   - STAR ComfyUI 节点：[STARVSRNode](https://comfy.icu/node/STARVSRNode)
   - RelayVSR vs FlashVSR 社区实测：[Reddit Discussion](https://www.reddit.com/r/StableDiffusion/comments/1xozwa8/relayvsr_video_superresolution)
+
+---
+
+## 八、SeedVR2 原生多卡语义（2026-12-03 校正）
+
+调研 `numz/ComfyUI-SeedVR2_VideoUpscaler` 的 `inference_cli.py` 与 README 后确认：SeedVR2 的 `--cuda_device 0,1` 是**原生多卡**，但采用的是 **frame-level parallelism**，不是 tensor/pipeline model parallelism：
+
+- 视频按帧均分给各 GPU；每张卡加载**完整模型副本**，各自跑完 `encode → upscale → decode → postprocess` 四阶段。
+- `--temporal_overlap N`（官方推荐 2–4 帧）让相邻 GPU 的 chunk 带重叠帧，CLI 在边界用 `blend_overlapping_frames` 混合，避免硬切闪烁；**默认值为 0**，多卡时必须显式设置，否则边界无混合。
+- `--batch_size` 只控制**每张 GPU 内部**的 batching，不跨 GPU；`--uniform_batch_size` 可补齐末批减少尾部 artifacts。
+- 多卡显存/RAM 约 2×（每卡完整模型），但处理时间大致减半；官方建议 **<100 帧短片用单卡**，模型加载开销可能抵消并行收益。
+- 长视频可配合 `--chunk_size` 做流式分块；多卡开启 `--cache_dit/--cache_vae` 时要求 `chunk_size > 0`，否则 CLI 自动禁用缓存。
+- 片头 artifacts 可用 `--prepend_frames 4`，CLI 在多卡结果拼接后统一移除，只作用于 GPU 0。
+
+落地：`h3ctl kaggle upscale --gpus 2` 已按此语义改为**单任务单进程** `--cuda_device 0,1`（不再是“3B/7B 各占一卡”两条独立任务），`--gpus 1` 为单卡基线。数据流与可比性约束见 `docs/data/vsr-benchmark.md`。
