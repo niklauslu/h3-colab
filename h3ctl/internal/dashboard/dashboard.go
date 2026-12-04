@@ -161,7 +161,7 @@ type colabJob struct {
 	Height     int     `json:"height"`
 	SrcWidth   int     `json:"src_width"`  // 超分源片宽(0=非超分/未知)
 	SrcHeight  int     `json:"src_height"` // 超分源片高
-	Prompt     string  `json:"prompt"` // 前 40 字摘要
+	Prompt     string  `json:"prompt"`     // 前 40 字摘要
 	Pct        float64 `json:"pct"`
 	ElapsedS   float64 `json:"elapsed_s"`
 	Frames     int     `json:"frames"`
@@ -214,6 +214,8 @@ func dashCapabilityOfMode(mode string) string {
 		return "image"
 	case "upscale":
 		return "vsr"
+	case "avatar":
+		return "avatar"
 	}
 	return ""
 }
@@ -427,6 +429,7 @@ func CmdDashboard(args []string, version string) error {
 		{"colab", "video", "ready", "生视频", "h3pika / h3turbo / h3omni"},
 		{"colab", "image", "ready", "生图", "zimage / qwen21t / h3image"},
 		{"colab", "vsr", "ready", "视频超分", "vsr 档案 · h3ctl upscale"},
+		{"colab", "avatar", "ready", "口播数字人", "havatar × L4 主力 · longcat × L4 探针"},
 		{"kaggle", "video", "ready", "生视频", "T4×2 H3 批处理线"},
 		{"kaggle", "image", "ready", "生图", "ComfyUI 批处理 · zimage / qwen21t"},
 		{"kaggle", "vsr", "planned", "视频超分", "未评估 · docs/TODO.md"},

@@ -10,7 +10,7 @@ type Station struct {
 	Profile   string // 对应 bootstrap MODEL_PROFILES / config.json weights_profile
 	Machine   string // 默认机型
 	MinVRAM   int    // VM gate 硬校验显存下限(GB)
-	Kind      string // video | image | vsr
+	Kind      string // video | image | vsr | avatar
 	Use       string // 用途一句话
 	Increment string // 冷启动增量下载(共享 TE/VAE 只拉一次)
 	CostNote  string // 单条成本参考
@@ -26,6 +26,8 @@ var Stations = []Station{
 	{"zimage", "T4", 14, "image", "生图便宜档·Z-Image-Turbo 6B(8步, 官方16GB可跑)", "~21GB", "待测"},
 	{"qwen21t", "L4", 14, "image", "生图编辑档·Qwen2.1-Turbo 20B int8(8步+编辑)", "~30GB", "待测"},
 	{"vsr", "L4", 14, "vsr", "视频超分·SeedVR2 3B 单步DiT(L4主力 9m53s/T4兜底)", "DiT+VAE ~4.5GB", "L4 ~0.52 CU"},
+	{"havatar", "L4", 24, "avatar", "口播·HunyuanAvatar INT8+sage(L4最低门槛)", "INT8 权重 ~14GB + TE/VAE", "未实测(L4供给)"},
+	{"longcat", "L4", 24, "avatar", "口播探针·LongCat Avatar1.6 INT8+KV Q4_RAM", "INT8 ~14GB + 双LoRA", "探针(未实测)"},
 }
 
 func Find(profile string) (Station, bool) {
@@ -69,6 +71,16 @@ func PreflightMachine(s Station, machine string, force bool) error {
 		fmt.Printf("⚠ 生图档案被指定到 %s — CU ~3× 浪费(T4 1.15 / L4 1.67 / A100 5.4 CU/h)\n", machine)
 	case s.Kind == "image" && (machine == "L4" || machine == "T4"):
 		fmt.Printf("ℹ %s × %s 放行(生图档两卡皆可跑)\n", s.Profile, machine)
+	case s.Kind == "avatar" && machine == "L4":
+		fmt.Printf("ℹ %s × L4 放行(口播主力: 24G 最低门槛, INT8 后宽松)\n", s.Profile)
+	case s.Kind == "avatar" && machine == "A100":
+		fmt.Printf("⚠ 口播档案被指定到 A100 — CU ~3× 浪费; 仅放不下时再用\n")
+	case s.Kind == "avatar" && machine == "T4":
+		if !force {
+			return fmt.Errorf("%s 需 ≥24G(L4 最低门槛), T4 15G 大概率 OOM。\n"+
+				"  最低限确认请加 --force(低优先级探针), 生产请用 L4", s.Profile)
+		}
+		fmt.Printf("⚠ --force 放行: %s × T4 最低限探针, OOM 即结题(记录数据, 不硬调)\n", s.Profile)
 	default:
 		return fmt.Errorf("档案 %s 默认机型 %s, 指定了 %s; 用 --force 可放行", s.Profile, s.Machine, machine)
 	}

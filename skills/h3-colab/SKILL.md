@@ -1,6 +1,6 @@
 ---
 name: h3-colab
-description: "Use h3ctl to run MiniMax H3 video/image generation and SeedVR2 video upscaling on Google Colab and Kaggle T4x2, plus local web dashboard and output management. Triggers on h3ctl, H3, Colab, Kaggle, SeedVR2, video upscale, 1080p, t2v/fl2v/ref2v/t2i/edit, 生图, 生视频, 视频超分, or 看板."
+description: "Use h3ctl to run MiniMax H3 video/image generation, SeedVR2 video upscaling, and audio-driven talking avatars (HunyuanVideo-Avatar / LongCat) on Google Colab and Kaggle T4x2, plus local web dashboard and output management. Triggers on h3ctl, H3, Colab, Kaggle, SeedVR2, video upscale, 1080p, t2v/fl2v/ref2v/t2i/edit, avatar, 口播, 数字人, 生图, 生视频, 视频超分, or 看板."
 license: Apache-2.0
 compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle CLI"
 ---
@@ -12,7 +12,7 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 ## 定位：skill 与 `h3ctl` 的关系
 
 - **本 skill 是 `h3ctl` 的操作代理层**：指导 agent 何时调用哪条 `h3ctl` 命令、如何选平台×档案与参数、遵守哪些铁律；所有执行由 `h3ctl` 单二进制完成。
-- **唯一用户入口始终是 `h3ctl`**：生图/生视频走 `h3ctl gen`，超分走 `h3ctl upscale`，Kaggle 走 `h3ctl kaggle gen|image`，产物目录与清理走 `h3ctl config` / `h3ctl clean`。
+- **唯一用户入口始终是 `h3ctl`**：生图/生视频/口播数字人走 `h3ctl gen`（`--mode t2i|t2v|…|avatar`），超分走 `h3ctl upscale`，Kaggle 走 `h3ctl kaggle gen|image`，产物目录与清理走 `h3ctl config` / `h3ctl clean`。
 - 不直接手改 ComfyUI 节点图、不绕开契约外壳直连底层接口；看板 `h3ctl dashboard` 严格只读。
 
 ## 铁律（先读，避免烧 CU）
@@ -31,11 +31,12 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 | Colab | 生视频 | ✅ | `h3pika` / `h3turbo` / `h3omni` × A100 | `h3ctl up <档案> h3` → `h3ctl gen --mode t2v\|fl2v\|ref2v …` |
 | Colab | 生图 | ✅ | `qwen21t` × L4（中文/RGBA/编辑，~0.01 CU）/ `zimage` × T4 / `h3image` × A100 | `h3ctl load <档案> h3` → `h3ctl gen --mode t2i\|edit …` |
 | Colab | 视频超分 | ✅ 主力已定 | `vsr` × **L4**（SeedVR2 3B FP8，124 帧 9m53s / CU≈0.52）；T4 仅兼容兜底 | `h3ctl upscale --input <文件\|目录> --session vsr --resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16` |
+| Colab | 口播数字人 | ✅ 主力 / 🟡 探针 | `havatar` × **L4**（HunyuanVideo-Avatar，WanGP 官方 INT8 预量化 + sage，gate ≥24G）；`longcat` × L4 探针（LongCat 1.6，8 步 + KV Q4_RAM） | `h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --seconds 12 [--profile havatar\|longcat]` |
 | Kaggle | 生视频 | ✅ | Wan2GP H3 × T4×2，零 CU（45h/周），480p/720p | `h3ctl kaggle gen --name X --prompt-file F.txt …` |
 | Kaggle | 生图 | ✅ | `zimage`（单卡 32s / 双卡 ~25s / LoRA 36–40s）/ `qwen21t` × T4×2，ComfyUI 无头批处理 | `h3ctl kaggle image --profile zimage\|qwen21t [--workers auto\|1\|2] [--lora …] --name X --prompt "…"` |
 | Kaggle | 视频超分 | 🟡 短样本实测通过（3B；7B 不测） | **原生多卡**：SeedVR2 CLI `--cuda_device 0,1` frame-level 并行（`temporal_overlap=3` 边界混合），GGUF Q4 + BlockSwap + VAE tiling，零 CU；3B 25 帧 944s/0.21h 零 OOM，两卡全程参与已坐实。1s 素材端到端 17m21s，比 Colab L4 同 25 帧慢 7.6×（GPU 代差+FP8 为主，非多卡问题）；不宜按秒切碎片。7B 预计耗时过长已决定不测；单卡基线卡队列未取得 | `h3ctl kaggle upscale --input <文件\|目录> --profile 3b --gpus 2 --resolution 896 --batch-size 9 --temporal-overlap 3` |
 
-路由默认值：t2v → `h3pika` · fl2v → `h3turbo` 4 步 · ref2v → `h3pika` · 生图/中文/编辑 → `qwen21t` × L4（或 Kaggle `zimage` 0 CU）· 超分 → `vsr` × L4 · Kaggle 视频草稿 → T4×2 零 CU。
+路由默认值：t2v → `h3pika` · fl2v → `h3turbo` 4 步 · ref2v → `h3pika` · 生图/中文/编辑 → `qwen21t` × L4（或 Kaggle `zimage` 0 CU）· 超分 → `vsr` × L4 · 口播数字人 → `havatar` × L4（`longcat` 仅探针）· Kaggle 视频草稿 → T4×2 零 CU。
 
 ## 通用工作流
 
@@ -47,9 +48,21 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 1. **读状态**：`h3ctl stations`（档案×机型）、`colab usage` 或 `h3ctl kaggle quota`（配额）、`h3ctl status <会话>`（VM/外壳/队列/隧道）。
 2. **选能力**：按上表定位平台与档案；不确定就先问用户，不要猜机型。
 3. **拉起/加载**（Colab 线）：`h3ctl up <档案> <会话>`（裸 VM + 按需加载）或 `h3ctl load <档案> <会话>`（热切换）。
-4. **执行**：视频 `h3ctl gen --mode t2v --prompt "…" --seed 42 --name demo`；生图 `h3ctl gen --mode t2i --prompt "…" [--lora hf:repo:file[@0.8] | /local.safetensors[@0.8]]`；超分见下节；Kaggle 用 `h3ctl kaggle gen|image`。
+4. **执行**：视频 `h3ctl gen --mode t2v --prompt "…" --seed 42 --name demo`；生图 `h3ctl gen --mode t2i --prompt "…" [--lora hf:repo:file[@0.8] | /local.safetensors[@0.8]]`；口播数字人 `h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav`（见专项）；超分见下节；Kaggle 用 `h3ctl kaggle gen|image`。
 5. **观测/交付**：`h3ctl status <会话>` / `h3ctl logs -n 30 <会话>` / `h3ctl dashboard`；产物落在 `h3ctl config get output_dir` 下的 `<name>_<时间戳>/`（支持 `--out` 覆盖），取走后按需 `h3ctl clean --outputs`。
-6. **仓库记录（仅在维护 `h3-colab` 本仓库时适用）**：实测数据回写 `docs/data/test-log.md` 或 `docs/data/vsr-benchmark.md`，精选样片归档 `samples/`，能力变化同步 `docs/CAPABILITIES.md`。
+6. **仓库记录（仅在维护 `h3-colab` 本仓库时适用）**：实测数据回写 `docs/data/test-log.md` / `docs/data/vsr-benchmark.md` / `docs/data/avatar-benchmark.md`，精选样片归档 `samples/`，能力变化同步 `docs/CAPABILITIES.md`。
+
+## 口播数字人专项（`h3ctl gen --mode avatar`）
+
+一张人像 + 一段音频 → 口播视频。唯一用户入口 `h3ctl gen --mode avatar`，VM 侧走 WanGP headless API（单进程单卡，**不做双卡合跑**）。
+
+1. 前检：`colab usage`（CU 余额，实测 ≤3 CU 上限）、`h3ctl stations`（`havatar`/`longcat` 均 gate ≥24G，默认 L4）。
+2. 建站：`h3ctl up havatar havatar`（或 `h3ctl up longcat longcat`）——拉 WanGP + 预取官方 INT8 权重（HF CDN 直连）；已就绪可 `--skip-load`。
+3. 生成：`h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --seconds 12 --name demo [--profile havatar|longcat] [--kv-cache Q4_RAM] [--resolution 720p]`。参考图与音频分别用 `--ref`（图片）与 `--audio`（音频）传入，二者必填；`--seconds` 建议 3–300（HunyuanAvatar 单条 ~13s 最佳）。
+4. 观测：`h3ctl status havatar` / `h3ctl logs -n 30 havatar`；vpt=KI、apt=A，产物落统一 outputs 目录、看板 `avatar` 能力可观测。
+5. 选档：`havatar`（L4 主力，Qwen-Image/LLaVA TE + HunyuanAvatar INT8 ~14GB，口播甜点档）；`longcat`（探针，8 步 DMD+OPSD + KV Q4_RAM；**OOM 即结题记「需 A100」，不硬调**；分钟级滑动窗 40~80s 后面部漂移为已知限制）。
+6. 许可：HunyuanAvatar = Tencent Hunyuan Community License（月活 >1 亿需单独授权、排除 EU/UK/韩国、禁蒸馏改进他模）；LongCat 权重 = MIT。商用前核对 credits（见仓库 `docs/data/avatar-benchmark.md`）。
+7. 坑：官方 INT8 预量化文件即天然落盘缓存，**不要再传** `--save-quantized`（对 avatar 反而关量化）或在线量化 flag；T4 不支持（gate ≥24G + sm_75 无内核），Kaggle 不做口播。
 
 ## 视频超分专项（`h3ctl upscale`）
 
@@ -94,9 +107,9 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 
 ## 关键契约速查
 
-- `h3ctl gen --mode t2v|fl2v|ref2v|t2i|edit|iupscale`；时长自动对齐官方帧格点 `17k+5`（3–15s）；`ref2v` 1–3 张参考、`edit` 1–2 张；生图模式（`t2i|edit`）支持可重复 `--lora`（`hf:` / `https://` / 本地 `.safetensors` 按 SHA1 去重上传 / 远端已有文件名）与内联超分 `--upscale 2x|4x`（默认 `4x-UltraSharp`），已有图片独立超分用 `--mode iupscale --ref 原图.png=image --upscale 2x|4x`，与 `h3ctl kaggle image --lora/--upscale/--mode upscale` 语法对齐；提示词推荐 `subject_definitions:` + `<Picture N>`。
-- `h3ctl upscale` 走 `mode=upscale` 独立引擎（已内嵌于 `h3ctl` 的 `vsr_engine.py`），**不经 ComfyUI `/prompt`**；产物复用 `/result` + `/files` 下载链路。
-- 看板 `/api/state.capabilities` 六格：colab/kaggle × video/image/vsr；`capability` 由 `mode` 推导，前端只读筛选。
+- `h3ctl gen --mode t2v|fl2v|ref2v|t2i|edit|iupscale|avatar`；视频时长自动对齐官方帧格点 `17k+5`（3–15s）；`ref2v` 1–3 张参考、`edit` 1–2 张；`avatar` 用 `--ref 人像.jpg --audio 旁白.wav`（二者必填），时长 4n+1 格点；生图模式（`t2i|edit`）支持可重复 `--lora`（`hf:` / `https://` / 本地 `.safetensors` 按 SHA1 去重上传 / 远端已有文件名）与内联超分 `--upscale 2x|4x`（默认 `4x-UltraSharp`），已有图片独立超分用 `--mode iupscale --ref 原图.png=image --upscale 2x|4x`，与 `h3ctl kaggle image --lora/--upscale/--mode upscale` 语法对齐；提示词推荐 `subject_definitions:` + `<Picture N>`。
+- `h3ctl upscale` 走 `mode=upscale` 独立引擎（已内嵌于 `h3ctl` 的 `vsr_engine.py`），`h3ctl gen --mode avatar` 走 `mode=avatar` 独立引擎（`avatar_engine.py`），二者均**不经 ComfyUI `/prompt`**；产物复用 `/result` + `/files` 下载链路。
+- 看板 `/api/state.capabilities` colab: video/image/vsr/avatar + kaggle: video/image/vsr；`capability` 由 `mode` 推导（`avatar→avatar`），前端只读筛选。
 - 参考图顺序即 `<Picture 1..3>`，人物板在前、场景板在后是实测稳定写法。
 
 ## 安全与成本
@@ -114,4 +127,5 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
   - 能力与站点矩阵：https://github.com/niklauslu/h3-colab/blob/main/docs/CAPABILITIES.md
   - Agent 速查手册：https://github.com/niklauslu/h3-colab/blob/main/docs/guides/agent-manual.md
   - 全场景命令食谱：https://github.com/niklauslu/h3-colab/blob/main/docs/guides/cookbook.md
+  - 口播数字人实测与许可：https://github.com/niklauslu/h3-colab/blob/main/docs/data/avatar-benchmark.md
   - Kaggle 批量线说明：https://github.com/niklauslu/h3-colab/blob/main/runtime/kaggle/README.md

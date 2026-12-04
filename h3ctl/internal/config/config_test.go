@@ -72,6 +72,7 @@ func TestEmbeddedRuntimePayloads(t *testing.T) {
 		"colab/bootstrap_h3.py",
 		"colab/h3api.py",
 		"colab/vsr_engine.py",
+		"colab/avatar_engine.py",
 		"kaggle/engine/run_h3_batch.py",
 		"kaggle/notebook/step1_download.py",
 		"kaggle/notebook/step2_batch.py",

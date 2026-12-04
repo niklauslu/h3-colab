@@ -170,6 +170,33 @@ MODEL_PROFILES = {
                 ["seedvr2_ema_3b-Q4_K_M.gguf",
                  "seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors"])],
     },
+    # 口播数字人 (2026-12-04): WanGP headless API，模型定义见
+    # https://github.com/deepbeepmeep/WanGP/blob/main/defaults/hunyuan_avatar.json
+    # WanGP 默认 transformer_quantization=int8，get_model_filename() 会从两个 URL
+    # 自动选中官方预量化 hunyuan_video_avatar_720_quanto_bf16_int8(~14GB) —— 这才是
+    # L4 24G 的主力加载目标。预取它避免冷启动走 HF CDN 下载；bf16 26GB 不预取
+    # （仅 --save-quantized 在线量化兜底时需要，由 WanGP 按需补全）。
+    # L4 24G 是社区最低门槛；gate ≥24G，不复用 vsr 的 ≥14G。
+    "havatar": {
+        "dir": "havatar",
+        "files": ["hunyuan_video_avatar_720_quanto_bf16_int8.safetensors"],
+        "hf": ("DeepBeepMeep/HunyuanVideo", ["hunyuan_video_avatar_720_quanto_bf16_int8.safetensors"]),
+    },
+    # LongCat Avatar 1.6 探针：全精度 >32G VRAM，量化后能否塞进 L4 24G 待实测。
+    # 首选官方 int8_convrot 权重 + 8步蒸馏 LoRA（引擎侧 KV Q4_RAM 流式）。
+    "longcat": {
+        "dir": "longcat",
+        "files": [
+            "longcat_avatar_v1_6_int8_convrot.safetensors",
+            "longcat_avatar_v1_6/longcat_avatar_v1_6_dmd_bf16.safetensors",
+            "longcat_avatar_v1_6/longcat_avatar_v1_6_opsd_bf16.safetensors",
+        ],
+        "hf": ("DeepBeepMeep/LongCat", [
+            "longcat_avatar_v1_6_int8_convrot.safetensors",
+            "longcat_avatar_v1_6/longcat_avatar_v1_6_dmd_bf16.safetensors",
+            "longcat_avatar_v1_6/longcat_avatar_v1_6_opsd_bf16.safetensors",
+        ]),
+    },
 }
 _PROFILE = load_config()["weights_profile"]
 if _PROFILE != "none" and _PROFILE not in MODEL_PROFILES:
@@ -200,6 +227,10 @@ MACHINE_RULES = {
     # VSR 可在 15GB T4 上用 GGUF Q4 + BlockSwap + VAE tiling 跑通, 但慢数倍;
     # 生产建议 L4/A100(FP8, 无 BlockSwap)。warn_vram 只提醒不拦截。
     "vsr":     {"min_vram": 14, "kind": "vsr", "warn_vram": 22},
+    # 口播数字人: HunyuanAvatar L4(24G) 是社区最低门槛, INT8 后宽松;
+    # LongCat 量化后能否进 24G = 探针项, 同样 gate ≥24G, 不复用 vsr 的 14G。
+    "havatar": {"min_vram": 24, "kind": "avatar"},
+    "longcat": {"min_vram": 24, "kind": "avatar"},
 }
 
 
@@ -220,9 +251,10 @@ def stage_gate():
         log("[gate] ⚠ H3_GATE_OVERRIDE=1 — 实验放行, 代价未知(如 L4 硬跑视频)")
         return
     if vram and vram < rule["min_vram"]:
+        hint = ("口播数字人 L4(24G) 是社区最低门槛, 换 L4/A100"
+                if rule["kind"] == "avatar" else "视频 L4/T4 装不下会触发权重流送")
         log(f"[gate] ✗ 显存不足: {rule['kind']} 档案需 ≥{rule['min_vram']}GB "
-            f"(视频 L4/T4 装不下会触发权重流送)。先 h3_down.sh 停本会话止血, "
-            f"再 MACHINE=A100 重开")
+            f"({hint})。先 h3ctl down 停本会话止血, 再 MACHINE=A100 重开")
         sys.exit(1)
     if rule.get("warn_vram") and vram and vram < rule["warn_vram"]:
         log(f"[gate] ⚠ {vram}GB < 建议 {rule['warn_vram']}GB — 权重超显存将分片流送"
@@ -295,6 +327,14 @@ def stage_install():
            "'rotary_embedding_torch>=0.5.3' opencv-python gguf einops safetensors tqdm psutil "
            "matplotlib", check=True)
         log("[install] SeedVR2 inference CLI ready")
+    # 口播数字人: WanGP 主线(单进程单卡)作为库加载。requirements 全量安装较慢,
+    # 可复用的小件(text encoder/VAE/LoRA)由 WanGP 首次加载时 HF CDN 直连补全。
+    if _PROFILE in ("havatar", "longcat"):
+        if not os.path.exists("/content/WanGP/wgp.py"):
+            sh("git clone --depth 1 https://github.com/deepbeepmeep/WanGP.git /content/WanGP", check=True)
+        sh(f"{pip} -r /content/WanGP/requirements.txt", check=True)
+        os.makedirs("/content/WanGP/ckpts", exist_ok=True)
+        log("[install] WanGP headless API ready")
     log("[install] OK")
 
 
@@ -509,6 +549,27 @@ def _weights_progress():
     return th
 
 
+def _link_into_wangp():
+    """口播档案: 把预取的主权重扁平软链到 WanGP 的 ckpts/ (默认查找路径之一),
+    让 WanGP 跳过自建下载、直接走 HF CDN 已落盘的副本。软链按 basename, 与
+    defaults/hunyuan_avatar.json / defaults/longcat_avatar_v1_6.json 的 URL 文件名一致。"""
+    if _PROFILE not in ("havatar", "longcat"):
+        return
+    ckpts = "/content/WanGP/ckpts"
+    os.makedirs(ckpts, exist_ok=True)
+    made = 0
+    for rel in WEIGHT_FILES:
+        src = os.path.join(LOCAL_MODELS, rel)
+        if not os.path.exists(src):
+            continue
+        dst = os.path.join(ckpts, os.path.basename(rel))
+        if os.path.lexists(dst):
+            continue
+        os.symlink(src, dst)
+        made += 1
+    log(f"[weights] symlinked {made} files into WanGP/ckpts")
+
+
 def stage_weights():
     if _PROFILE == "none":
         log("[weights] profile=none — 裸 VM 模式, 跳过权重, 由 h3ctl load 按需加载")
@@ -519,6 +580,7 @@ def stage_weights():
     done_marker = f"{LOCAL_MODELS}/.done_{_PROFILE}"
     if os.path.exists(done_marker) and not _weights_missing():
         _link_if_comfyui()
+        _link_into_wangp()
         log("[weights] already ready")
         return
     _prune_foreign_dits()
@@ -547,6 +609,7 @@ def stage_weights():
             raise
     open(done_marker, "w").write("ok")
     _link_if_comfyui()
+    _link_into_wangp()
     log("[weights] OK")
 
 

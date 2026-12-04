@@ -6,6 +6,7 @@ export const CAP_LABEL: Record<string, string> = {
   video: '生视频',
   image: '生图',
   vsr: '视频超分',
+  avatar: '口播数字人',
 }
 
 // 能力 → 只读命令模板（仅复制到剪贴板，不发任何写操作）
@@ -18,6 +19,7 @@ export const CAP_CMD: Record<Platform, Record<string, string>> = {
     video: 'h3ctl gen --mode t2v --prompt "an orange cat running through snow" --seed 42 --name demo',
     image: 'h3ctl gen --mode t2i --prompt "a red panda, studio light" --seed 42 --name demo',
     vsr: 'h3ctl upscale --input input.mp4 --resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16',
+    avatar: 'h3ctl gen --mode avatar --ref portrait.jpg --audio speech.mp3 --prompt "a person speaking to camera" --name demo',
   },
 }
 

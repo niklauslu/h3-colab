@@ -17,7 +17,7 @@ import (
 	"github.com/niklauslu/h3-colab/h3ctl/internal/stations"
 )
 
-const version = "0.3.4"
+const version = "0.3.5"
 
 const usage = `h3ctl — H3 生产管线控制端 v` + version + `
 
@@ -34,7 +34,9 @@ const usage = `h3ctl — H3 生产管线控制端 v` + version + `
                                             --dry-run 只出计划不建资源
   h3ctl status [会话]                  站内状态(setup 进度/外壳 phase/队列)
   h3ctl tunnel [会话]                  前台开 SSH 隧道(Ctrl-C 断开; up 会自动后台开)
-  h3ctl gen --mode t2v --prompt "…"    生成(经隧道): 支持 t2v/fl2v/ref2v/t2i/edit
+  h3ctl gen --mode t2v --prompt "…"    生成(经隧道): 支持 t2v/fl2v/ref2v/t2i/edit/avatar
+                                       avatar: --ref 人像.jpg --audio 语音.mp3 [--profile havatar|longcat]
+                                       (首用自动建 L4 站并加载权重；--dry-run 只出计划)
   h3ctl upscale --input X.mp4          视频超分(vsr站/SeedVR2, 自动回混音轨)
                                        [--resolution 1080] [--batch-size 17] [--model …]
                                        [--tiled] [--tile-size 512] [--tile-overlap 64] [--blocks 16]

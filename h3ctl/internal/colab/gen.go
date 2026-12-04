@@ -277,7 +277,7 @@ func parseImageUpscaleSpec(scaleRaw, modelRaw string) (int, map[string]string, e
 
 func CmdGen(args []string) error {
 	fs := flag.NewFlagSet("gen", flag.ExitOnError)
-	mode := fs.String("mode", "t2v", "t2v|fl2v|ref2v|t2i|edit|iupscale")
+	mode := fs.String("mode", "t2v", "t2v|fl2v|ref2v|t2i|edit|iupscale|avatar")
 	recipe := fs.String("recipe", "", "配方变体(如 pika; 空=档案默认)")
 	var loras cliutil.StrSlice
 	fs.Var(&loras, "lora", "LoRA 权重(可重复): 生图支持 hf:repo:file[@0.8] | https://...[@0.8] | /local/file.safetensors[@0.8] | 远端文件名[@0.8]; 视频 turbo fl2v 传文件名切 4步/8步")
@@ -299,11 +299,37 @@ func CmdGen(args []string) error {
 	var keyframes, refs cliutil.StrSlice
 	fs.Var(&keyframes, "keyframe", "fl2v: 路径=0|-1, 可重复")
 	fs.Var(&refs, "ref", "ref2v/edit/iupscale: 路径=image|video|audio, 可重复")
+	// avatar 专用(口播数字人): 与 t2v/ref2v 同走 gen 入口, 不新增面向用户的 Python 脚本
+	audio := fs.String("audio", "", "avatar: 驱动音频路径(必填)")
+	avatarProfile := fs.String("profile", "havatar", "avatar 档案: havatar(L4 主力)|longcat(L4 探针)")
+	avatarResolution := fs.String("resolution", "720p", "avatar 输出分辨率")
+	avatarKVCache := fs.String("kv-cache", "Q4_RAM", "longcat KV 缓存: Disabled|INT8|Q4|INT8_RAM|Q4_RAM")
+	avatarSession := fs.String("session", "", "avatar 会话名(默认同档案)")
+	avatarMachine := fs.String("machine", "", "avatar 机型(默认矩阵 L4)")
+	avatarForce := fs.Bool("force", false, "avatar: 跳过本地机型预检")
+	avatarSkipLoad := fs.Bool("skip-load", false, "avatar: 档案已加载时跳过挂载")
+	avatarDryRun := fs.Bool("dry-run", false, "avatar: 只出计划不建资源/不提交")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if err := cliutil.GuardPositional(fs, 0); err != nil {
 		return err
+	}
+	if *mode == "avatar" {
+		if len(refs) == 0 {
+			return fmt.Errorf("avatar 需要一张人像: --ref 人像.jpg[=image]")
+		}
+		if len(refs) > 1 {
+			return fmt.Errorf("avatar 只吃一张人像, 收到 %d 张 --ref", len(refs))
+		}
+		return runAvatarGen(avatarOpts{
+			Session: *avatarSession, Machine: *avatarMachine, Profile: *avatarProfile,
+			Port: *port, ComfyPort: 8189,
+			Ref: refs[0], Audio: *audio, Prompt: *prompt, Resolution: *avatarResolution,
+			Steps: *steps, KVCache: *avatarKVCache, Seed: *seed, Seconds: *seconds,
+			Name: *name, OutDir: *outDir, PollSec: *pollSec, Timeout: *timeout,
+			Force: *avatarForce, SkipLoad: *avatarSkipLoad, DryRun: *avatarDryRun, JSON: *dumpJSON,
+		})
 	}
 	isImgMode := *mode == "t2i" || *mode == "edit"
 	isImgUpscale := *mode == "iupscale"

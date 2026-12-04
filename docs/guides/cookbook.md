@@ -2,7 +2,30 @@
 
 > `h3ctl gen` 全场景命令参考（人类视角的完整目录）。当前契约的唯一事实源是外壳 `runtime/colab/h3api.py` TEMPLATES；
 > agent 日常一句话指令模板见 [`agent-manual.md`](agent-manual.md)；Kaggle 线详见 [`../../runtime/kaggle/README.md`](../../runtime/kaggle/README.md)。
-> 最后更新：2026-12-03 · 对应 h3ctl v0.3.2
+> 最后更新：2026-12-04 · 对应 h3ctl v0.3.5
+
+## 口播数字人（Avatar · h3ctl gen --mode avatar）
+
+```bash
+# 主力: HunyuanAvatar × L4 (官方 INT8 预量化 + sage, gate ≥24G)
+h3ctl up havatar havatar
+h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --seconds 12 --name demo
+
+# 同会话第二条(复用已加载模型, --skip-load 跳过重复挂载)
+h3ctl gen --mode avatar --profile havatar --ref 人像2.jpg --audio 旁白2.wav \
+  --seconds 12 --name demo2 --skip-load
+
+# 探针: LongCat Avatar 1.6 (8 步蒸馏 + KV Q4_RAM; OOM 即结题记「需 A100」)
+h3ctl up longcat longcat
+h3ctl gen --mode avatar --profile longcat --ref 人像.jpg --audio 旁白.wav \
+  --kv-cache Q4_RAM --name probe
+
+# 只看计划 / 指定机型 / 产物目录
+h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --dry-run
+h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --machine L4 --out ~/talking-outputs
+```
+
+`--ref` 传一张人像图、`--audio` 传一段驱动音频（二者必填）；音频建议 16kHz 单声道 wav/mp3，10~14s 落在 HunyuanAvatar 单条上限内。产物落统一产物目录（默认 `~/.h3ctl/outputs/<name>_<时间戳>/`）。CU 硬上限：全部冒烟 ≤3 CU。许可与实测见 `docs/data/avatar-benchmark.md`，详细参数与排查见 `h3-colab` skill 的「口播数字人专项」。
 
 ## 视频超分（VSR · h3ctl upscale）
 

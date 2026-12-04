@@ -19,10 +19,11 @@
   POST /upload?name=..          素材落 ComfyUI input 目录（LoadImage 直接引用）
 
 /generate 请求体（同 server_h3.py）：
-  {"mode":"t2v|fl2v|ref2v","prompt":"...","seed":42,"seconds":5,
+  {"mode":"t2v|fl2v|ref2v|upscale|avatar","prompt":"...","seed":42,"seconds":5,
    "width":..,"height":..,"name":"demo",
    "keyframes":[{"path":<input文件名>,"index":0|-1}],      # fl2v: 0=首帧 -1=尾帧
    "references":[{"type":"image","path":<input文件名>}]}    # ref2v: 模板现支持 3 张(单/双/三参考自动整形接线)
+                                                             # avatar: 1 张 type=image + 1 条 type=audio
 
 节点寻址全部封装在 TEMPLATES 注入表里（来自 v0.2 实测工作流）。
 H3_DRYRUN=1 时内置假 ComfyUI，本地冒烟全链路（不碰 GPU）。
@@ -57,10 +58,14 @@ os.makedirs(ROOT, exist_ok=True)
 SERVER_LOG = f"{ROOT}/h3api.log"
 SESSION_JSON = f"{ROOT}/session.json"
 WF_DIR = f"{ROOT}/workflows"
-# VSR 独立引擎(非 ComfyUI 节点): 产物仍落 ComfyUI/output, 复用 /result + /files 契约
+# VSR / Avatar 独立引擎(非 ComfyUI 节点): 产物仍落 ComfyUI/output, 复用 /result + /files 契约
 VSR_WORK = f"{ROOT}/vsr_work"
 VSR_MODELS = os.environ.get("H3_VSR_MODELS", "/content/models/vsr")
 VSR_ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsr_engine.py")
+# 口播数字人: WanGP headless API, 单进程单卡; 档案 havatar(L4 主力) / longcat(L4 探针)
+AVATAR_WORK = f"{ROOT}/avatar_work"
+AVATAR_ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "avatar_engine.py")
+WAN_ROOT = os.environ.get("H3_WAN_ROOT", "/content/WanGP")
 
 CFG = {"port": 8188, "auth_token": "", "fps": 24, "seconds": 5}
 try:
@@ -529,8 +534,9 @@ def submit_upscale(spec):
 
 
 def _poll_vsr(job):
-    """轮询引擎落盘的 progress.json / result.json —— 与 ComfyUI history 解耦。"""
-    info = job["_vsr"]
+    """轮询独立引擎落盘的 progress.json / result.json —— 与 ComfyUI history 解耦。
+    VSR 与 Avatar 共用：job['_vsr'] / job['_avatar'] 都是 {workdir, output, ...}。"""
+    info = job.get("_vsr") or job["_avatar"]
     prog = _read_json(os.path.join(info["workdir"], "progress.json"))
     if prog:
         job["progress"] = {"stage": prog.get("stage"), "pct_est": prog.get("pct", 0)}
@@ -550,24 +556,98 @@ def _poll_vsr(job):
                     break
             emit("job_done", job_id=job["id"], elapsed_s=job["elapsed_s"],
                  outputs=[o["filename"] for o in job["outputs"]])
-            log(f"[job {job['id']}] VSR DONE {job['elapsed_s']}s")
+            log(f"[job {job['id']}] ENGINE DONE {job['elapsed_s']}s")
         else:
             job["state"] = "failed"
-            job["error"] = res.get("error") or "VSR engine failed"
+            job["error"] = res.get("error") or "engine failed"
             emit("job_failed", job_id=job["id"], error=job["error"])
-            log(f"[job {job['id']}] VSR FAILED {job['error']}")
+            log(f"[job {job['id']}] ENGINE FAILED {job['error']}")
         return
-    pid = job.get("_vsr_pid")
+    pid = job.get("_vsr_pid") or job.get("_avatar_pid")
     if pid and not os.path.exists(f"/proc/{pid}"):
         job["state"] = "failed"
-        job["error"] = "VSR 引擎进程消失且无结果文件, 见 vsr_work/<job>/engine.log"
+        job["error"] = f"引擎进程消失且无结果文件, 见 {os.path.dirname(info['workdir'])}/{os.path.basename(info['workdir'])}/engine.log"
         job["finished_at"] = now_iso()
         emit("job_failed", job_id=job["id"], error=job["error"])
-        log(f"[job {job['id']}] VSR FAILED (process gone)")
+        log(f"[job {job['id']}] ENGINE FAILED (process gone)")
         return
     if job.get("started_at"):
         el = max(time.time() - _parse_ts(job["started_at"]), 0)
         job["progress"] = dict(job.get("progress") or {}, elapsed_s=round(el, 1))
+
+
+def _avatar_options(spec):
+    """把契约层的 avatar 参数收敛成引擎参数(节点寻址仍封闭在壳内)。"""
+    o = spec.get("avatar") or {}
+    if not isinstance(o, dict):
+        o = {}
+    return {
+        "profile": str(o.get("profile") or "havatar"),
+        "resolution": str(o.get("resolution") or "720p"),
+        "steps": int(o.get("steps") or 0),
+        "kv_cache": str(o.get("kv_cache") or "Q4_RAM"),
+        "no_save_quantized": bool(o.get("no_save_quantized")),
+        "dry_run": bool(o.get("dry_run")),
+    }
+
+
+def submit_avatar(spec):
+    """口播数字人任务: WanGP 独立引擎后台跑, 不经过 ComfyUI /prompt。"""
+    refs = spec.get("references") or []
+    image = next((r["path"] for r in refs if r.get("type") == "image"), None)
+    audio = next((r["path"] for r in refs if r.get("type") == "audio"), None)
+    if not image or not audio:
+        raise ValueError("avatar 需要一张参考图(--ref)和一段驱动音频(--audio)")
+    opts = _avatar_options(spec)
+    jid = new_job_id()
+    name = re.sub(r"[^\w\-.]+", "_", (spec.get("name") or jid).strip())
+    subfolder = f"H3/{name}"
+    filename = f"{name}.mp4"
+    output = os.path.join(CUI_OUTPUT, subfolder, filename)
+    workdir = os.path.join(AVATAR_WORK, jid)
+
+    job = {"id": jid, "mode": "avatar", "prompt": (spec.get("prompt") or "").strip(),
+           "seed": int(spec.get("seed", 42)), "seconds": float(spec.get("seconds", 12)),
+           "width": None, "height": None, "name": name,
+           "state": "running", "submitted_at": now_iso(), "started_at": now_iso(),
+           "finished_at": None, "elapsed_s": None, "progress": {"stage": "start", "pct_est": 0},
+           "error": None, "outputs": [], "prompt_id": f"avatar-{jid}",
+           "cancel_requested": False}
+    job["_avatar"] = {"workdir": workdir, "output": output,
+                      "subfolder": subfolder, "filename": filename}
+    os.makedirs(workdir, exist_ok=True)
+
+    cmd = [
+        sys.executable, AVATAR_ENGINE,
+        "--profile", opts["profile"],
+        "--image", os.path.basename(image), "--audio", os.path.basename(audio),
+        "--prompt", job["prompt"], "--seconds", str(job["seconds"]),
+        "--seed", str(job["seed"]), "--resolution", opts["resolution"],
+        "--steps", str(opts["steps"]), "--kv-cache", opts["kv_cache"],
+        "--output", output, "--subfolder", subfolder, "--filename", filename,
+        "--workdir", workdir, "--wan-root", WAN_ROOT,
+    ]
+    for flag, key in (("--no-save-quantized", "no_save_quantized"), ("--dry-run", "dry_run")):
+        if opts[key]:
+            cmd.append(flag)
+    try:
+        # 句柄别叫 log —— 会覆盖全局 log() 函数(坑见 submit_upscale)
+        logf = open(os.path.join(workdir, "submit.log"), "w")
+        p = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT,
+                             start_new_session=True)
+        job["_avatar_pid"] = p.pid
+    except Exception as e:  # noqa: BLE001
+        job["state"] = "failed"
+        job["error"] = str(e)
+        job["finished_at"] = now_iso()
+
+    JOBS[jid] = job
+    with ST_LOCK:
+        STATE["jobs"][jid] = job
+        _write_session_locked()
+    emit("job_started", job_id=jid, mode="avatar", name=name)
+    log(f"[job {jid}] AVATAR started pid={job.get('_avatar_pid')} profile={opts['profile']}")
+    return job
 
 
 def _safe_lora_filename(name):
@@ -790,6 +870,8 @@ def submit_job(spec):
     mode = spec.get("mode", "t2v")
     if mode == "upscale":
         return submit_upscale(spec)
+    if mode == "avatar":
+        return submit_avatar(spec)
     if mode == "iupscale":
         return submit_image_upscale(spec)
     recipe = (spec.get("recipe") or "").strip()
@@ -937,7 +1019,7 @@ def _poll_once(est):
     for job in list(JOBS.values()):
         if job["state"] not in ("queued", "running") or not job["prompt_id"]:
             continue
-        if job.get("mode") == "upscale":
+        if job.get("mode") in ("upscale", "avatar"):
             _poll_vsr(job)
             continue
         st, hist = comfy_json(f"/history/{job['prompt_id']}", timeout=10)
@@ -1149,12 +1231,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(404, f"job not found: {jid}")
             job["cancel_requested"] = True
             acted = "flagged"
-            if job.get("mode") == "upscale" and job.get("_vsr_pid"):
+            if job.get("mode") in ("upscale", "avatar") and (job.get("_vsr_pid") or job.get("_avatar_pid")):
                 try:
-                    os.kill(job["_vsr_pid"], 15)
-                    acted = "vsr engine terminated"
+                    os.kill(job.get("_vsr_pid") or job.get("_avatar_pid"), 15)
+                    acted = "engine terminated"
                 except ProcessLookupError:
-                    acted = "vsr engine already exited"
+                    acted = "engine already exited"
             elif job["state"] == "running" and job["prompt_id"]:
                 comfy_json("/interrupt", {}, timeout=10)
                 acted = "interrupted (running)"

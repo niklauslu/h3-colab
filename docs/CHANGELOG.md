@@ -7,6 +7,20 @@
 
 # Changelog
 
+## [0.3.5] - 2026-12-04
+
+### 新增口播数字人：`h3ctl gen --mode avatar`（HunyuanAvatar × L4 主力 + LongCat 探针）
+
+- **新档案 `havatar` × L4（主力）**：HunyuanVideo-Avatar，经 WanGP headless API（`shared.api`）加载。WanGP 默认 `transformer_quantization=int8` 会自动选中官方预量化 `hunyuan_video_avatar_720_quanto_bf16_int8`（~14GB）；`get_model_filename()` 双 URL 选择 + `defaults/hunyuan_avatar.json` 已源码核对。`sage-attention`（L4 sm_89 内核）+ `--profile 4` 分块装载。**gate ≥24G，不复用 vsr 的 ≥14G**。L4 24G 为社区最低门槛。
+- **新档案 `longcat` × L4（探针）**：LongCat Avatar 1.6，官方 8 步蒸馏配方（DMD+OPSD 双 LoRA、`guidance=1`、`sample_solver=distill`、滑窗 93/overlap 13）+ KV Cache `Q4_RAM` 流式（五档 Disabled/INT8/Q4/INT8_RAM/Q4_RAM）。全精度 >32G VRAM，量化后能否进 24G 为探针项；OOM 即结题记「需 A100」，不硬调。
+- **CLI**：`h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav [--profile havatar|longcat] [--seconds 12] [--kv-cache Q4_RAM] [--resolution 720p]`；产物落统一 outputs 目录、看板可观测、CU 记账。`avatarRef` 契约图片+音频两条 reference。
+- **引擎**：新增 `runtime/colab/avatar_engine.py`（非用户脚本，WanGP 作为库调用）；`h3api.py` 加 `mode=avatar` 提交/轮询/取消（复用 `_poll_vsr` 通用化），`bootstrap_h3.py` 加两档案的 WanGP 安装、权重 HF CDN 预取与软链（`_link_avatar_weights`）、gate ≥24G。
+- **量化定案**：avatar 走官方预量化 INT8，`--save-quantized` 对 avatar 反而置 `quantizeTransformer=False`（wgp.py:4604 已核对），`defaults/hunyuan_avatar.json` 无 `auto_quantize` 故在线量化 flag 无效——**不传任何量化 flag**，官方预量化文件即天然落盘缓存。
+- **看板**：`/api/state.capabilities` 新增 colab `avatar` 能力（七格），`mode→capability` 推导 `avatar→avatar`；前端 `types.ts`/`format.ts` 同步。
+- **文档/登记**：`docs/CAPABILITIES.md`、`README.md`/`README.zh-CN.md`、`skills/h3-colab/SKILL.md`、`docs/guides/{agent-manual,cookbook}.md` 同步；许可证核对——HunyuanAvatar = Tencent Hunyuan Community License（月活>1亿需单独授权、排除 EU/UK/韩国、禁蒸馏改进他模），LongCat 1.6 权重 = MIT（不授予美团商标/专利），详见 `docs/data/avatar-benchmark.md`。
+- **验证**：`make vet/test/all` 全绿；离线 mock WanGP `shared.api` 验证三路径（havatar 冷启/longcat Q4_RAM/INT8 复用）的 settings 与 cli_args 契约；两档案 `--dry-run` 通过；看板 avatar 能力七格核验通过。
+- **实机实测未完成（2026-12-04）**：`h3ctl up havatar` 建 L4 站连续 3 次失败，Colab 侧返回 `accelerator=L4: Service Unavailable`（L4 供给不足，非代码问题）；全程 CU 零消耗（余额 104.69 未变）。耗时/CU/目检数据未编造、留空待补，详见 `docs/data/avatar-benchmark.md` 顶部状态。
+
 ## [0.3.4] - 2026-12-03
 
 ### 超分方案清理：移除本机 M4 / FlashVSR MLX 线，统一推荐 Colab L4

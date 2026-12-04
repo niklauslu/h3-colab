@@ -29,6 +29,8 @@ HF token 放 `~/.h3ctl/hf_token.txt`（绝不入库，也绝不内嵌进二进�
 | 「Kaggle 批量生图」 | `h3ctl kaggle image --profile zimage --jobs runtime/kaggle/jobs.image.example.json`（零 CU, ComfyUI 无头; 单卡 32s/张, N≥8 自动双卡 ~25s/张; `qwen21t` 支持 t2i/edit）|
 | 「批量出 N 条」 | 循环 `h3ctl gen`（换 seed 抽卡；同参重交=缓存命中秒回）|
 | 「把这条/这批视频超分到 1080p」 | `h3ctl upscale --input <文件或目录> --session vsr --resolution 1080`（自动建 VSR 站、回混音轨、下载到统一产物目录；**唯一用户入口**，详见 `h3-colab` skill 的「视频超分专项」）|
+| 「用这张人像 + 这段音频做口播」 | `h3ctl up havatar havatar` → `h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --seconds 12 --name demo`（HunyuanAvatar × L4 主力；gate ≥24G；**唯一用户入口**，详见 `h3-colab` skill 的「口播数字人专项」）|
+| 「试一下 LongCat 口播」 | `h3ctl up longcat longcat` → `h3ctl gen --mode avatar --profile longcat --ref 人像.jpg --audio 旁白.wav --kv-cache Q4_RAM --name probe`（探针；OOM 即结题记「需 A100」）|
 | 「改一下默认下载目录 / 清理缓存」 | `h3ctl config set output_dir <目录>`（默认 `~/.h3ctl/outputs`）；`h3ctl clean` 看占用，`h3ctl clean --outputs` / `--preview` 清理 |
 | 「换个方案」 | `h3ctl load <档案> h3`（盘上已有文件时 ~1-3min 纯换表）|
 | 「盘上有哪些方案」 | `h3ctl loaded h3` |
@@ -39,13 +41,22 @@ HF token 放 `~/.h3ctl/hf_token.txt`（绝不入库，也绝不内嵌进二进�
 ## 生成契约（h3api 外壳, 8188；ComfyUI 原生界面 8189）
 
 ```
-h3ctl gen --mode t2v|fl2v|ref2v|t2i|edit   模式（档案决定可用集）
+h3ctl gen --mode t2v|fl2v|ref2v|t2i|edit|avatar   模式（档案决定可用集）
           [--recipe pika]                   配方变体（如 h3turbo 内官方 turbo ↔ pika）
           --prompt "…" --seed N --seconds 3~15  时长；外壳自动向上取整到官方帧格点 17k+5
                                            （73/90/107/124 … 362 帧 = 3.04 … 15.08s，改时长不必算帧数）
           --keyframe 图=0|-1（fl2v） --ref 图=image|video|audio（ref2v 1~3 张 / edit 1~2 张，可重复）
           [--lora 文件名] [--steps N] [--lora-strength 1.0]（turbo fl2v 切档）
           [--width/--height] [--out 目录] [--json]  产出自动下载到统一产物目录（默认 ~/.h3ctl/outputs/<name>_<时间戳>/）
+```
+
+口播数字人契约（走 `havatar`/`longcat` 档案 + `mode=avatar`，不经 ComfyUI /prompt，WanGP headless 单进程单卡）：
+
+```
+h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav   --ref/--audio 必填
+          [--profile havatar|longcat]（默认 havatar）  --seconds 3~300（HunyuanAvatar 单条 ~13s 最佳）
+          [--kv-cache Q4_RAM]（longcat 五档 Disabled|INT8|Q4|INT8_RAM|Q4_RAM）
+          [--resolution 720p] [--name demo] [--out 目录] [--json]
 ```
 
 超分契约（与生图/生视频分离，走 `vsr` 档案 + `mode=upscale`，不经 ComfyUI /prompt）：

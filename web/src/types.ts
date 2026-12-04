@@ -1,5 +1,5 @@
 export type Platform = 'kaggle' | 'colab'
-export type Capability = 'video' | 'image' | 'vsr'
+export type Capability = 'video' | 'image' | 'vsr' | 'avatar'
 
 export interface DashEvent {
   t: string
