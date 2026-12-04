@@ -72,6 +72,10 @@ def build_settings(job, wan_root):
     settings = {
         "model_type": MODEL_TYPE,
         "prompt": job.get("prompt") or DEFAULT_PROMPT,
+        # InfiniteTalk I2V: 图放 image_refs, 但必须显式 image_prompt_type="S" 声明它是首帧。
+        # WanGP handler deepy_tools.gen_video_with_speech 把 image_start 映射到 image_refs;
+        # 只给 image_refs 不声明 S -> "You must provide a Start Image"(2026-12-05 真机)。
+        "image_prompt_type": "S",
         "image_refs": [image],
         "audio_guide": audio,
         "video_length": frames,          # InfiniteTalk 预设用帧数，不是 "Ns"

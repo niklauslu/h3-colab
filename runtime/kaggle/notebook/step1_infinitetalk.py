@@ -45,15 +45,36 @@ subprocess.run(["git", "-C", WAN_ROOT, "fetch", "-q", "--depth", "1", "origin", 
 subprocess.run(["git", "-C", WAN_ROOT, "reset", "-q", "--hard", "FETCH_HEAD"], check=True)
 print(f"✅ Wan2GP @ {ref} ({time.time() - t0:.0f}s)")
 
-# ---- 2. 依赖（InfiniteTalk/WanGP headless 所需最小集；避开完整 requirements 的 nightly 坑）----
+# ---- 2. 依赖（InfiniteTalk/WanGP headless 所需；避开完整 requirements 的 nightly 坑）----
+# 2026-12-05 真机坑: WanGP utils.py 顶层 `import ffmpeg` = ffmpeg-python(不是 imageio-ffmpeg 二进制),
+# 漏装会在排队 1.5h 后进 Step2 秒失败。媒体相关按 requirements 一次补齐, 不在队列里逐个试错。
 print("📦 Installing dependencies...")
 t0 = time.time()
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-warn-conflicts", "--timeout", "120", "--retries", "5",
                 "mmgp==3.8.2", "comfy-kitchen==0.2.35", "transformers==4.54.0", "diffusers==0.36.0",
                 "gguf==0.17.1", "optimum-quanto==0.2.7", "accelerate>=1.1.1",
                 "huggingface_hub[hf_xet]", "hf_xet>=1.5.2", "sentencepiece", "soundfile",
-                "imageio", "imageio-ffmpeg", "librosa", "einops", "psutil"], check=True)
+                "imageio", "imageio-ffmpeg", "ffmpeg-python", "librosa", "einops", "psutil",
+                "moviepy==1.0.3", "av", "mutagen", "pyloudnorm", "tqdm", "tokenizers",
+                "safetensors", "filelock",
+                # wgp.py 顶层启动链: git=GitPython 缺它 Step2 秒失败
+                # gradio 必须钉 5.29: WanGP v20.41 的 gradio_frontend_patch 硬读 5.29 的 asset 名
+                #   (Dropdown-DSZkNuau.js 等), Kaggle 预装版哈希不符 -> Step2 import wgp 时 FileNotFoundError
+                "gitpython", "requests", "orjson", "loguru", "opencv-python",
+                "einshape", "num2words", "gradio==5.29.0"], check=True)
 print(f"✅ Dependencies installed ({time.time() - t0:.0f}s)")
+
+# ---- 2b. 轻量冒烟: 只探纯 import 包(ffmpeg/git/cv2), 不 import wgp ----
+# 教训: import wgp 会触发 gradio 组件注册读 frontend js, 在 Kaggle 预装 gradio 下误报 FileNotFoundError;
+# 真实引擎 probe2 证明 import wgp 本身可用(走到 utils.py import ffmpeg 才失败)。故只验已踩过的两个纯包。
+print("🔍 Smoke test: 关键纯 import 包...")
+smoke = subprocess.run([sys.executable, "-c",
+                        "import ffmpeg, git, cv2, imageio; print('DEPS_OK')"],
+                       capture_output=True, text=True, timeout=60)
+print((smoke.stdout + "\n" + smoke.stderr)[-800:], flush=True)
+if smoke.returncode != 0 or "DEPS_OK" not in smoke.stdout:
+    raise RuntimeError("关键依赖缺失 — 见上方日志; 补齐后重推")
+print("✅ 关键依赖 OK")
 
 # ---- 3. 权重（INT8 主权重 + LoRA；VAE/TE 由 WanGP handler 按 architecture 自动补全 HF 直连）----
 os.makedirs(CKPT_DIR, exist_ok=True)
