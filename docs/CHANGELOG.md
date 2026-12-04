@@ -7,6 +7,16 @@
 
 # Changelog
 
+## [0.3.6] - 2026-12-04
+
+### 口播数字人真机实测 + 两个真机 bug 修复
+
+- **真机实测结论**：L4 供给恢复后（19:52 建站成功）实跑 havatar——建站 5m54s + INT8 权重下载十余分钟 + 模型加载约 2 分钟，但 WanGP denoise 进度事件报 **`Denoising | 7m59s / 3h55m38s`**（13B INT8 / 1280x720 / 129 帧 / 30 步），单条近 4 小时，**L4 不可用**，主动终止并停 VM 止血。去掉 `--profile 4` 完整装载仍 3h55m，证明是 13B 算力需求 vs L4 的硬约束、非分块装载问题。GPU 100% / 8.8GB，非卡死。本轮 CU 104.69→101.57（≈3.1 CU）。无成片，目检数据留空不编造。详见 `docs/data/avatar-benchmark.md`。
+- **修复 `resolution` 格式**（真机抓到）：`shared.api.parse_resolution` 只认 `WIDTHxHEIGHT`，`"720p"` 被拒；引擎新增 `normalize_resolution()`（720p→1280x720、1080p→1920x1080）。mock 未覆盖因直接读 settings 未走 parse。
+- **修复 sage 静默零产物**（真机抓到）：L4 VM 未装 `sageattention`，硬传 `--attention sage` 仅警告后 `GenerationResult(success=True, generated_files=[])`；引擎改为 `find_spec("sageattention")` 探测，装了才用、否则降级 sdpa。
+- **环境侧记录**：`colab ssh --proxy-mode` 返回 HTTP 403（runtime-proxy token），SSH 隧道不可用；实测改用 `colab exec` + `colab upload/download` 通道全程驱动引擎（未改 h3ctl 主路径）。
+- 验证：py_compile、mock 三路径回归、`cli_args` 自动降级均通过。
+
 ## [0.3.5] - 2026-12-04
 
 ### 新增口播数字人：`h3ctl gen --mode avatar`（HunyuanAvatar × L4 主力 + LongCat 探针）

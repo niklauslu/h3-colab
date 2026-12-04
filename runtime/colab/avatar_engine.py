@@ -17,6 +17,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,6 +64,25 @@ def find_quantized(wan_root, profile):
     return None
 
 
+# WanGP shared.api 的 parse_resolution 只认 "WIDTHxHEIGHT"（parse_resolution 校验
+# 正则 [1-9]\d*x[1-9]\d*）；"720p" 是 CLI 显示标签，不是 API 值。
+# 真机实测 2026-12-04 抓到此坑（mock 未覆盖）：resolution="720p" 直接被拒。
+_RESOLUTION_LABELS = {
+    "480p": "854x480",
+    "720p": "1280x720",
+    "1080p": "1920x1080",
+}
+
+
+def normalize_resolution(value):
+    v = str(value or "").strip().lower()
+    if re.fullmatch(r"[1-9]\d*x[1-9]\d*", v):
+        return v
+    if v in _RESOLUTION_LABELS:
+        return _RESOLUTION_LABELS[v]
+    raise ValueError(f"无法识别的 resolution={value!r}（用 720p/1080p 或 WIDTHxHEIGHT）")
+
+
 def build_settings(profile, image, audio, prompt, seconds, seed, resolution,
                    steps, kv_cache):
     """WanGP settings dict：媒体键名以 shared/api.py apply_media_flag_defaults 为准
@@ -75,7 +95,7 @@ def build_settings(profile, image, audio, prompt, seconds, seed, resolution,
         "audio_guide": audio,
         "video_length": f"{float(seconds):g}s",  # WanGP 自动对齐 4n+1 帧格点
         "seed": int(seed),
-        "resolution": resolution,
+        "resolution": normalize_resolution(resolution),
         "video_prompt_type": "KI",  # hunyuan_avatar 官方默认（Start Image）
         "audio_prompt_type": "A",   # A = Audio Source（驱动音频）
         "settings_version": 2.83,
@@ -98,11 +118,23 @@ def build_settings(profile, image, audio, prompt, seconds, seed, resolution,
 
 
 def cli_args_for(profile):
-    """WanGP 启动旗标。L4 sm_89 有 sage 内核；profile 4 = 按需分块装载（24G 友好）。
+    """WanGP 启动旗标。profile 4 = 按需分块装载（24G 友好）。
     量化走 WanGP 默认 transformer_quantization=int8 + 官方预量化权重，无需额外 flag
     （--quantize-transformer 对 avatar 无效：defaults 无 auto_quantize；
-     --save-quantized 反而会把 quantizeTransformer 置 False）。"""
-    return ["--attention", "sage", "--profile", "4"]
+     --save-quantized 反而会把 quantizeTransformer 置 False）。
+
+    ⚠ 真机坑（2026-12-04）：sageattention 默认未装（WanGP requirements 不含）。
+    硬传 --attention sage 时 WanGP 只 print "not installed" 警告，随后
+    GenerationResult(success=True, generated_files=[]) 静默零产物 —— 极难排查。
+    故先探测，装了才用 sage（L4 sm_89 内核更快），否则降级 sdpa（WanGP 默认）。"""
+    args = ["--profile", "4"]
+    try:
+        import importlib.util
+        if importlib.util.find_spec("sageattention") is not None:
+            args = ["--attention", "sage"] + args
+    except (ImportError, ValueError):
+        pass
+    return args
 
 
 def watch_events(job, workdir, stop):

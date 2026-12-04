@@ -4,13 +4,25 @@
 > 用户入口：`h3ctl gen --mode avatar`；本文件只记数据与许可结论，不记命令用法（用法见 `h3-colab` skill 的「口播数字人专项」）。
 > 数据纪律：**同输入、同帧、同参数才可比**；跨平台只作量级参考；不同输入的结论不可相除。CU 口径来自 `colab usage` 前后读数（余额差），非时长估算。
 
-## ⚠️ 实机实测状态（2026-12-04）：因 Colab L4 供给不足未完成
+## 🔴 实机实测结论（2026-12-04 晚）：havatar × L4 单条约 4 小时，L4 不可用
 
-- 尝试 `h3ctl up havatar` 建 L4 站，`colab new -s havatar --gpu L4` **两轮共 6 次全部失败**（13:06 一轮 3 次 + 19:34 一轮 3 次），错误均为 `...&variant=GPU&accelerator=L4: Service Unavailable`（Colab 侧 L4 GPU 供给不足，非代码/配置问题）。19:34 那轮每次重试约 3m15s 后超时失败，第 1/3、2/3、3/3 次分别于 19:37、19:41、19:44 失败。
-- 用户决定（19:45）：**晚点 L4 供给恢复后再试，今天不再重试**，保持 L4 主力口径；A100 兜底虽可行（dry-run 放行、~3× CU）但可能触及 3 CU 硬上限，未采用。
-- **CU 零消耗**：两轮全程 `colab usage` 余额 104.69 未变、`Usage rate 0.00/hr`、无活跃会话；VM 从未分配成功，未产生任何计费。
-- 因此本文件的耗时/CU/目检表**未取得实机数据**，所有字段保持 `—`，不编造、不推算填充。待 Colab L4 供给恢复后按下方素材与方法论补测。
-- 已在无 CU 条件下完成的验证：`make vet/test/all` 全绿；离线 mock WanGP `shared.api` 验证三路径（havatar 冷启/longcat Q4_RAM/INT8 复用）的 settings 与 cli_args 契约；两档案 `--dry-run` 通过；看板 `avatar` 能力七格核验通过。详见 CHANGELOG 0.3.5。
+**建站与执行均成功，但性能不可接受**——这是真机实测（非推算）得出的硬结论：
+
+- **L4 供给 19:52 恢复**：`h3ctl up havatar` 第 3 轮（19:34/19:44 两次 `Service Unavailable` 后）建站成功，VM 1m52s + 环境服务 4m2s；`h3ctl load havatar` 十余分钟下完 WanGP + 官方 INT8 权重 13.4GB 并软链到 `WanGP/ckpts`。
+- **SSH 隧道 403**：`colab ssh --proxy-mode` 被 runtime-proxy token 拒绝（HTTP 403），隧道探活失败；改走 `colab exec`（kernel 内 HTTP）+ `colab upload/download` 通道驱动引擎，绕开隧道成功跑通代码路径。此通道差异非本仓库代码问题。
+- **性能实测（决定性）**： WanGP denoise 事件明确报 **`Denoising | 7m 59s / 3h 55m 38s`**（30 步，HunyuanAvatar 13B INT8，1280x720，129 帧）——**单条预计近 4 小时**。去掉 `--profile 4` 完整装载后仍为 `3h 55m`，证明瓶颈是 13B 模型算力需求 vs L4 算力，不是分块装载。GPU 全程 100% / 8.8GB 显存，非卡死。
+- **决策**：按 4h/条，CU 将烧到 ~10+，远超任何合理预算，**主动终止推理、停 VM 止血**。havatar × L4 判定为**不可用**；若要产物需 A100（CU ~3× 但时长可压到分钟级）——留待后续，本次不硬调。
+- **CU 消耗**：104.69 → 101.57，本次实测共消耗 **≈3.1 CU**（建站+权重下载+两次约 20 分钟推理）。会话已 `h3ctl down` 释放，无残留进程，`Usage rate 0.00/hr`。
+
+**真机暴露 3 个 mock 未覆盖的坑（均已修复到引擎）**：
+
+1. **`resolution` 格式**：`shared.api` 的 `parse_resolution` 只认 `WIDTHxHEIGHT`，传 `"720p"` 直接报 `resolution must be a positive "WIDTHxHEIGHT" string`。引擎新增 `normalize_resolution()`（720p→1280x720）。
+2. **sage 未装静默零产物**：L4 VM 未装 `sageattention`（WanGP requirements 不含），硬传 `--attention sage` 只 print 一行警告，随后 `GenerationResult(success=True, generated_files=[])` 静默零产物——极难排查。引擎改为启动时 `find_spec("sageattention")` 探测，装了才用 sage，否则降级 sdpa（WanGP 默认）。
+3. **SSH 隧道 403 时的替代驱动路径**：`colab exec` + `colab upload/download` 可在隧道不可用时全程驱动引擎（本仓库 h3ctl 仍以隧道为主路径，此为应急手段，未改代码）。
+
+**未取得的数据**：因单条 4h 主动终止，**没有成片产出**，故口型同步/造型一致性目检、产物分辨率/帧率留 `—`，不编造。冷启动各环节耗时有日志支撑（见下）。LongCat 探针本次未跑（优先定位 havatar，且 L4 上同样面临 13B 级算力问题）。
+
+**无 CU 条件的离线验证仍全绿**：`make vet/test/all`、mock 三路径、`--dry-run`、看板七格、`npx skills`。详见 CHANGELOG 0.3.5 / 0.3.6。
 
 ## 测试素材
 
@@ -29,41 +41,45 @@
 3. **冷启动 vs 热跑分离**：冷启动 = 建站 + WanGP 依赖 + 官方 INT8 权重预取 + 首次加载；热跑 = 同会话第二条（复用已加载模型）。
 4. **目检结论定性**：口型同步、造型一致性、面部漂移为人工目检项，标注样本帧号与观察窗口，不造盲测打分。
 
-## 实测数据（待回填）
+## 实测数据（2026-12-04 晚）
 
-> 表内 `—` 表示尚未实测；实测后逐格填写并更新顶部状态。CU/耗时以 `colab usage` 与引擎 `result.json.elapsed_s` 为准。
+> 表内 `—` 表示未取得；CU/耗时以 `colab usage` 与 WanGP 事件日志为准。**单条 4h 主动终止，故无成片**。
 
 | 项 | `havatar` × L4（主力） | `longcat` × L4（探针） |
 |---|---|---|
-| GPU | NVIDIA L4 24G（sm_89） | NVIDIA L4 24G（sm_89） |
-| 模型/精度 | HunyuanVideo-Avatar，官方 `quanto_bf16_int8` ~14GB | LongCat Avatar 1.6，INT8 + 双 LoRA（DMD/OPSD），KV Q4_RAM |
-| 关键参数 | `sage-attention` + `--profile 4` + video_prompt_type=KI / audio_prompt_type=A | 8 步蒸馏 `guidance=1` `sample_solver=distill`，滑窗 93/overlap 13，KV Q4_RAM |
+| GPU | NVIDIA L4 24G（sm_89），推理时 100% / 8.8GB 显存 | 未实测 |
+| 模型/精度 | HunyuanVideo-Avatar，官方 `quanto_bf16_int8` 13.4GB | LongCat Avatar 1.6，INT8 + 双 LoRA（DMD/OPSD），KV Q4_RAM |
+| 关键参数 | `--profile 4`（实测非瓶颈）+ sdpa（sage 未装自动降级）+ video_prompt_type=KI / audio_prompt_type=A，129 帧 / 1280x720 | 8 步蒸馏 `guidance=1` `sample_solver=distill`，滑窗 93/overlap 13，KV Q4_RAM |
 | 输入 | 同参考图 + 同 10.13s 音频 | 同参考图 + 同 10.13s 音频 |
-| 冷启动耗时 | — | — |
-| 单条生成耗时（引擎净） | — | — |
-| CU 实际消耗（`colab usage` 前后差） | — | — |
-| 输出分辨率 / 帧率 / 时长 | — | — |
-| 产物路径 | — | — |
-| 是否 OOM | — | —（OOM 即结题「需 A100」，不硬调） |
-| 口型同步目检 | — | — |
-| 造型一致性目检 | — | — |
+| 建站（VM+环境） | 1m52s + 4m2s ≈ **5m54s** | — |
+| WanGP + INT8 权重下载 | ≈ **十余分钟**（13.4GB HF CDN） | — |
+| 首次模型加载 | ≈ **2 分钟**（"Model Loaded" 事件） | — |
+| 单条 denoise 耗时 | **3h55m38s**（30 步，实测事件日志，主动终止未跑完） | — |
+| CU 实际消耗（本轮全部） | **≈3.1 CU**（104.69→101.57，含建站/下载/两次推理） | — |
+| 输出分辨率 / 帧率 / 时长 | 1280x720 / 25fps / 目标 129 帧（约 5.2s）— 未出片 | — |
+| 产物路径 | 无（主动终止） | — |
+| 是否 OOM | 否（显存 8.8GB，远未触顶） | — |
+| 口型同步目检 | —（无成片） | — |
+| 造型一致性目检 | —（无成片） | — |
 
-### 冷启动分解（待回填）
+### 冷启动分解（实测）
 
 | 阶段 | `havatar` | `longcat` |
 |---|---|---|
-| 建站（L4 分配） | — | — |
-| WanGP git clone + requirements 安装 | — | — |
-| INT8 权重 HF CDN 预取 | — | — |
-| 首次模型加载 + 首条生成 | — | — |
+| 建站（L4 分配） | 1m52s（19:52 供给恢复后一次成功） | — |
+| 环境/服务 + WanGP clone/requirements | 4m2s + 引导上传 14s | — |
+| INT8 权重 HF CDN 预取 | 十余分钟（13.4GB，落盘 2.5→10.3GB） | — |
+| 首次模型加载 | ≈2 分钟 | — |
+| 首条 denoise | 3h55m（主动终止，未出片） | — |
 
-## A/B 目检结论（待回填）
+## A/B 目检结论
 
-> 两模型产物同参考图 + 同音频；目检维度：口型同步、表情自然度、造型/身份一致性、画面稳定性、时长机制差异。
+> 无可比产物，目检结论无法得出——不编造。
 
-- `havatar`：—
-- `longcat`：—
-- 选择建议：—
+- `havatar`：无成片（4h/条主动终止），口型/造型目检不适用。
+- `longcat`：本次未跑（优先定位 havatar 性能）。
+- **选择建议**：当前 L4（24G/sm_89）**不适合口播数字人**——HunyuanAvatar 13B 单条约 4 小时，不具备生产价值。若必须产物，需 A100（预计分钟级，CU 约 3×）或更小模型。本结论仅基于 havatar；longcat 是否在 L4 可行仍未验证（8 步蒸馏理论上可能快得多，可作为后续轻量探针）。
+- **数据性质**：3h55m38s 来自 WanGP 官方进度事件 `Denoising | 7m59s / 3h55m38s`（30 步，第 1 步实测约 8 分钟线性外推），非整条跑完的实测值——因成本主动终止，如实标注为「实测事件外推」。
 
 ## 踩坑清单
 
@@ -72,7 +88,11 @@
 - **媒体键名**：`image_refs`（列表）+ `audio_guide`（单文件路径），配合 `video_prompt_type="KI"` + `audio_prompt_type="A"`（hunyuan_handler.py:334 官方默认）；显式给出避免自动推断选错分支。
 - **`generated_files` 是 `list[str]`**（WanGP `GenerationResult`），不是对象列表——引擎 `pick_generated` 已兼容纯字符串路径。
 - **gate ≥24G**：口播两档案不复用 vsr 的 ≥14G；T4（sm_75）无 INT8/sage 内核，Kaggle 不做口播。
-- **WanGP 单进程单卡**：不做双卡合跑；`--profile 4` 分块装载适配 24G。
+- **WanGP 单进程单卡**：不做双卡合跑；`--profile 4` 分块装载适配 24G（实测对速度无显著影响，13B 在 L4 本身就是 4h 级）。
+- **【真机】resolution 必须是 `WIDTHxHEIGHT`**：`shared.api` 的 `parse_resolution` 正则 `[1-9]\d*x[1-9]\d*`，传 `"720p"` 报 `resolution must be a positive "WIDTHxHEIGHT" string`；`"720p"` 只是 CLI 显示标签。引擎已加 `normalize_resolution()`（720p→1280x720）；mock 因直接读 settings 未走 parse_resolution，故未覆盖此坑。
+- **【真机】sage 未装 → 静默零产物**：L4 VM 默认无 `sageattention`（WanGP requirements 不含），硬传 `--attention sage` 仅 print 一行 "not installed"，随后 `GenerationResult(success=True, generated_files=[])` —— 任务"成功"却零产物，极难排查。引擎已改为 `importlib.util.find_spec("sageattention")` 探测，装了才用，否则降级 sdpa。若要启用 sage 需 `pip install sageattention==1.0.6`（WanGP 官方指引）。
+- **【真机】SSH 隧道 403 的绕行**：`colab ssh --proxy-mode` 被 runtime-proxy token 拒绝（HTTP 403）时，`h3ctl` 的隧道路径不可用；应急可用 `colab exec`（kernel 内 HTTP 调 h3api）+ `colab upload/download` 全程驱动引擎。此为本仓库之外的环境侧问题，h3ctl 主路径仍为 SSH 隧道。
+- **【真机】13B 在 L4 是 4h 级**：denoise 进度事件 `Denoising | 7m59s / 3h55m38s`（30 步 @1280x720/129帧，INT8）；去掉 `--profile 4` 完整装载仍是 3h55m。GPU 100% / 8.8GB 非卡死，是算力硬约束。L4 不适合 Havavatar 生产。
 
 ## Credits / 许可证核对
 
