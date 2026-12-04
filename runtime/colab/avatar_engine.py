@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import traceback
 import time
 
 CUI_INPUT = os.environ.get("H3_CUI_INPUT", "/content/ComfyUI/input")
@@ -267,6 +268,7 @@ def main():
         result["error"] = str(e)
         result["elapsed_s"] = round(time.time() - t0, 1)
         log.write(f"ERROR: {e}\n")
+        log.write(traceback.format_exc() + "\n")
     finally:
         log.flush()
         log.close()

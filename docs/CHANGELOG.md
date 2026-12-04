@@ -7,6 +7,15 @@
 
 # Changelog
 
+## [0.3.8] - 2026-12-05
+
+### 口播数字人全机型结题：longcat × T4 加载阶段失败，三路径均不可生产
+
+- **longcat × T4 真机探针（用户发起）**：闪电猫参考图 `inputs/lightning_cat.jpg` + 同 10.13s 音频，目标 480p。`MACHINE_RULES["longcat"].min_vram` 24→14（L4 实测峰值仅 9.8GB）+ `--force` 放行；建站 1m53s + 环境 3m6s、17.7GB 权重下载完成。
+- **决定性失败**：三次运行（`854x480` / `848x480` / `1280x720`）均在**模型加载阶段** `AssertionError`，GPU 全程 0%/0MiB，从未进推理。720p 是 L4 成功过的分辨率 → 排除分辨率/参考图变量，根因是 **T4 `sm_75` 无 BF16**：WanGP 日志 `Switching to FP16 models when possible as GPU architecture doesn't support optimized BF16 Kernels`，`quanto_bf16_int8` 反量化后需 BF16，T4 回退路径断言失败。
+- **纠正过时表述**：文档旧写「T4 无 INT8 内核」不严谨——Turing **有** INT8 Tensor Core，缺的是 BF16/FP8；**gate ≥24G 的本质是 BF16 能力门槛，不是显存容量门槛**。CU 97.03→96.58（≈0.45 CU，远低于 L4 的 4.31），VM 已停、`Usage rate 0.00/hr`。
+- **结题**：`havatar`×L4（4h 无产物）、`longcat`×L4（1h 出片仅首滑窗）、`longcat`×T4（加载失败）三条路径全部不可生产；分钟级完整口播需 A100（未测）。引擎补 `traceback.format_exc()` 落盘便于诊断。stations longcat gate 改 14G、CAPABILITIES/benchmark/SKILL 同步。
+
 ## [0.3.7] - 2026-12-04
 
 ### 口播数字人 L4 结题：longcat 出片（首个可交付样片），两档案均不可生产

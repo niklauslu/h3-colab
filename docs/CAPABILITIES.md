@@ -1,6 +1,6 @@
 # 能力矩阵（平台 × 能力）
 
-> 最后更新：2026-12-04 · 对应 h3ctl v0.3.7（口播数字人 L4 真机结题：`havatar` 实测 4h/条主动终止无产物、`longcat` 实测出片但 1h/条且只覆盖首个滑窗，**两者均不可生产**，要分钟级交付需 A100；样片 `samples/avatar/longcat_l4_probe.mp4`）。v0.3.6：havatar 真机实测 + resolution/sage 两坑修复。v0.3.5：新增口播数字人 `h3ctl gen --mode avatar`、gate ≥24G、看板新增 `avatar` 能力。v0.3.4：Kaggle 视频超分改 SeedVR2 原生多卡 frame-level 并行；v0.3.3：生图全链路收官）
+> 最后更新：2026-12-05 · 对应 h3ctl v0.3.7（口播数字人真机全部结题：`havatar`×L4 实测 4h/条无产物、`longcat`×L4 出片但 1h/条只覆盖首个滑窗、`longcat`×T4 加载阶段 AssertionError，**三条路径均不可生产**，要分钟级交付需 A100；样片 `samples/avatar/longcat_l4_probe.mp4`）。v0.3.6：havatar 真机实测 + resolution/sage 两坑修复。v0.3.5：新增口播数字人 `h3ctl gen --mode avatar`、gate ≥24G、看板新增 `avatar` 能力。v0.3.4：Kaggle 视频超分改 SeedVR2 原生多卡 frame-level 并行；v0.3.3：生图全链路收官）
 > 单一事实源：本文件 + `h3ctl stations` + 看板 `/api/state.capabilities`。
 
 ## 总览（功能 × 平台）
@@ -10,7 +10,7 @@
 | **生视频** | ✅ `h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` |
 | **生图** | ✅ `qwen21t` × L4 / `zimage` × T4 / `h3image` × A100（**多 `--lora` + `--upscale 2x\|4x` 均已实机通过**）<br>入口 `h3ctl gen --mode t2i\|edit\|iupscale` | ✅ 无头 ComfyUI：**`qwen21t` T4×2 跨卡常驻（t2i 热态 26s/张 ⭐ · 中文/RGBA/单双图编辑全通）** / `zimage`（单卡 32s · 双卡 ~25s · LoRA 36–40s）<br>入口 `h3ctl kaggle image` |
 | **视频超分** | ✅ **主力方案已定**：`vsr` × **L4 双档**（3B FP8 9m53s/CU≈0.52 吞吐主力 · 7B FP8 11m30s/CU≈0.46 画质优选）；T4 仅兼容兜底<br>入口 `h3ctl upscale` | 🟡 **原生多卡短样本实测通过**：SeedVR2 `--cuda_device 0,1` 单任务 frame-level 并行 + `temporal_overlap=3` 边界混合，3B GGUF Q4 25 帧零 OOM、两卡全程参与已坐实。1s 素材端到端 17m21s / GPU 0.21h，比 Colab L4 同 25 帧慢 7.6×（GPU 代差+FP8 为主，非多卡）；不宜按秒碎片跑。**7B 预计耗时过长已决定不测**；全片/单卡基线待做<br>入口 `h3ctl kaggle upscale` |
-| **口播数字人** | ⚠️ `havatar` × **L4** 实测 4h/条无产物、`longcat` × L4 实测出片但 1h/条，**L4 均不可生产**（要分钟级需 A100，未测）<br>入口 `h3ctl gen --mode avatar --ref 人像 --audio 音频` | ⛔ 不做（T4 sm_75 无 INT8/sage 内核，HunyuanAvatar 不上 Kaggle） |
+| **口播数字人** | ⚠️ `havatar` × **L4** 实测 4h/条无产物、`longcat` × L4 实测出片但 1h/条、`longcat` × T4 加载阶段即失败，**三条路径均不可生产**（要分钟级需 A100，未测）<br>入口 `h3ctl gen --mode avatar --ref 人像 --audio 音频` | ⛔ 不做（T4 sm_75 有 INT8 但无 BF16/FP8，longcat 加载阶段 AssertionError；HunyuanAvatar 不上 Kaggle） |
 
 图例：✅ 可用 · 🟡 规划/未评估 · ⛔ 不可用。
 

@@ -62,7 +62,7 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 4. 观测：`h3ctl status havatar` / `h3ctl logs -n 30 havatar`；vpt=KI、apt=A，产物落统一 outputs 目录、看板 `avatar` 能力可观测。
 5. 选档（**L4 两档案均实测不可生产，2026-12-04 结题**）：`havatar` 实测 4h/条主动终止无产物；`longcat` 实测出片但 1h/条且只首个 93 帧滑窗（3.72s），口型/造型目检通过。要完整 10s 口播 + 分钟级交付需 A100（未测）。技术备注：avatar 引擎只用 WanGP `shared.api`、不需 ComfyUI；隧道 403 时可 `colab exec` + `subprocess.Popen(start_new_session=True)` 直拉引擎绕开 h3api 的 phase gate（见 `docs/data/avatar-benchmark.md`）。
 6. 许可：HunyuanAvatar = Tencent Hunyuan Community License（月活 >1 亿需单独授权、排除 EU/UK/韩国、禁蒸馏改进他模）；LongCat 权重 = MIT。商用前核对 credits（见仓库 `docs/data/avatar-benchmark.md`）。
-7. 坑：官方 INT8 预量化文件即天然落盘缓存，**不要再传** `--save-quantized`（对 avatar 反而关量化）或在线量化 flag；T4 不支持（gate ≥24G + sm_75 无内核），Kaggle 不做口播。
+7. 坑：官方 INT8 预量化文件即天然落盘缓存，**不要再传** `--save-quantized`（对 avatar 反而关量化）或在线量化 flag；T4 不支持（sm_75 有 INT8 但**无 BF16**，`quanto_bf16_int8` 反量化后需 BF16 → T4 加载阶段 AssertionError，实测 2026-12-05；`havatar` gate 24G / `longcat` gate 14G），Kaggle 不做口播。
 
 ## 视频超分专项（`h3ctl upscale`）
 

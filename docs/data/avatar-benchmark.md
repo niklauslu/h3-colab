@@ -1,8 +1,21 @@
 # 口播数字人（Avatar）实测记录
 
-> 状态：2026-12-04 接入。`havatar` × L4 = 主力交付（HunyuanVideo-Avatar，**实测不可用**）；`longcat` × L4 = 探针（LongCat Avatar 1.6，**实测出片但 1 小时/条**）。两者均非生产可用，L4 不适合口播数字人。
+> 状态：2026-12-04 接入。`havatar` × L4 = 主力交付（HunyuanVideo-Avatar，**实测不可用**）；`longcat` × L4 = 探针（LongCat Avatar 1.6，**实测出片但 1 小时/条**）；`longcat` × T4 = 探针（**实测模型加载阶段即失败，不可行**）。三者均非生产可用，口播数字人暂无可生产机型。
 > 用户入口：`h3ctl gen --mode avatar`；本文件只记数据与许可结论，不记命令用法（用法见 `h3-colab` skill 的「口播数字人专项」）。
 > 数据纪律：**同输入、同帧、同参数才可比**；跨平台只作量级参考；不同输入的结论不可相除。CU 口径来自 `colab usage` 前后读数（余额差），非时长估算。
+
+## 🔴 实机实测结论（2026-12-05 凌晨）：longcat × T4 模型加载阶段即 AssertionError，不可行
+
+**用户发起的低显存探针**：用闪电猫参考图 `inputs/lightning_cat.jpg`（2752×1536，正面戴眼镜米色毛衣猫）+ 同 10.13s 中文音频，目标 480p（`854x480`），验证 T4(15G) 能否跑 longcat。
+
+- **放行方式**：`MACHINE_RULES["longcat"].min_vram` 由 24 → **14**（实测 L4 峰值仅 9.8GB，24G 是探针前保守值）；本地预检用 `--force` 放行。这不代表 T4 可生产，只放行验证。
+- **环境**：`h3ctl up --machine T4 --force longcat lct4` 建站成功（VM 1m53s + 环境 3m6s）；隧道仍 403；`h3ctl load` 下完 17.7GB INT8 + 双 LoRA 并软链；素材/引擎走 `colab upload` 直驱。
+- **失败（决定性）**：三次运行均在**模型加载阶段** `AssertionError`，GPU 全程 **0% / 0MiB**，从未进入推理：
+  - `854x480` → 104.9s 失败；`848x480`（16 倍数，排除对齐断言）→ 17.2s 失败；`1280x720`（**L4 成功过的分辨率**）→ 15.4s 失败。
+  - 三次同错说明与分辨率/参考图无关，是 **T4 本身**。WanGP 启动日志明示：`Switching to FP16 models when possible as GPU architecture doesn't support optimized BF16 Kernels` —— T4 `sm_75` 无 BF16 内核，longcat INT8（convrot 权重 + 双 LoRA）加载路径断言失败。
+  - 纠正一处过时表述：文档旧写「T4 无 INT8 内核」不严谨——Turing **有** INT8 Tensor Core；真正缺的是 **BF16**（和 FP8），而 `quanto_bf16_int8` 权重反量化后需 BF16 计算，T4 回退 FP32/FP16 路径触发断言。**gate ≥24G 的本质是 BF16 能力门槛，不是显存容量门槛**。
+- **CU 消耗**：97.03 → 96.58，本次探针共 **≈0.45 CU**（T4 1.32 CU/h + 15s~105s × 3 次快速失败，远低于 L4 的 4.31 CU）。会话已 `h3ctl down` 释放，`Usage rate 0.00/hr` 无残留。
+- **结论**：longcat × T4 **在模型加载阶段即失败，连图都出不了**。至此 havatar×L4、longcat×L4、longcat×T4 三条路径全部结题，口播数字人**无任何可生产机型**；分钟级完整口播需 A100（未测）。本次给引擎补了 `traceback.format_exc()` 落盘（诊断改进）。
 
 ## 🟡 实机实测结论（2026-12-04 深夜）：longcat × L4 出成片，但 ≈1 小时/条且只覆盖首个滑窗
 
@@ -100,7 +113,7 @@
 - **模型 ID**：`hunyuan_avatar` / `longcat_avatar_v1_6`（WanGP `defaults/*.json` 精确名），写错则 `list_model_defs` 找不到。
 - **媒体键名**：`image_refs`（列表）+ `audio_guide`（单文件路径），配合 `video_prompt_type="KI"` + `audio_prompt_type="A"`（hunyuan_handler.py:334 官方默认）；显式给出避免自动推断选错分支。
 - **`generated_files` 是 `list[str]`**（WanGP `GenerationResult`），不是对象列表——引擎 `pick_generated` 已兼容纯字符串路径。
-- **gate ≥24G**：口播两档案不复用 vsr 的 ≥14G；T4（sm_75）无 INT8/sage 内核，Kaggle 不做口播。
+- **gate（havatar ≥24G / longcat ≥14G）**：口播不复用 vsr 的 14G；`havatar` 官方最低门槛 24G，`longcat` 因 L4 实测峰值仅 9.8GB 于 2026-12-05 降至 14G 以放行 T4 探针（实测证明 T4 仍因无 BF16 在加载阶段失败）。**T4 `sm_75` 有 INT8 Tensor Core 但无 BF16/FP8**：`quanto_bf16_int8` 反量化后需 BF16 计算，T4 回退路径触发断言（见顶部 T4 结论）；sage-attention 亦需 `sm_80+`。Kaggle 不做口播。
 - **WanGP 单进程单卡**：不做双卡合跑；`--profile 4` 分块装载适配 24G（实测对速度无显著影响，13B 在 L4 本身就是 4h 级）。
 - **【真机】resolution 必须是 `WIDTHxHEIGHT`**：`shared.api` 的 `parse_resolution` 正则 `[1-9]\d*x[1-9]\d*`，传 `"720p"` 报 `resolution must be a positive "WIDTHxHEIGHT" string`；`"720p"` 只是 CLI 显示标签。引擎已加 `normalize_resolution()`（720p→1280x720）；mock 因直接读 settings 未走 parse_resolution，故未覆盖此坑。
 - **【真机】sage 未装 → 静默零产物**：L4 VM 默认无 `sageattention`（WanGP requirements 不含），硬传 `--attention sage` 仅 print 一行 "not installed"，随后 `GenerationResult(success=True, generated_files=[])` —— 任务"成功"却零产物，极难排查。引擎已改为 `importlib.util.find_spec("sageattention")` 探测，装了才用，否则降级 sdpa。若要启用 sage 需 `pip install sageattention==1.0.6`（WanGP 官方指引）。

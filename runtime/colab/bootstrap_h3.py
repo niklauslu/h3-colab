@@ -228,9 +228,10 @@ MACHINE_RULES = {
     # 生产建议 L4/A100(FP8, 无 BlockSwap)。warn_vram 只提醒不拦截。
     "vsr":     {"min_vram": 14, "kind": "vsr", "warn_vram": 22},
     # 口播数字人: HunyuanAvatar L4(24G) 是社区最低门槛, INT8 后宽松;
-    # LongCat 量化后能否进 24G = 探针项, 同样 gate ≥24G, 不复用 vsr 的 14G。
+    # LongCat 实测峰值仅 9.8GB(L4), 故 gate 降至 ≥14G 以容纳 T4 15G 探针;
+    # 这不代表 T4 可生产(无 BF16 回退 FP32 会慢 2-4x), 只放行可行性验证。
     "havatar": {"min_vram": 24, "kind": "avatar"},
-    "longcat": {"min_vram": 24, "kind": "avatar"},
+    "longcat": {"min_vram": 14, "kind": "avatar"},
 }
 
 
