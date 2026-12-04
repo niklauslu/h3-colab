@@ -432,6 +432,7 @@ func CmdDashboard(args []string, version string) error {
 		{"colab", "avatar", "ready", "口播数字人", "L4 实测不可生产：havatar 4h/条 · longcat 出片1h/条"},
 		{"kaggle", "video", "ready", "生视频", "T4×2 H3 批处理线"},
 		{"kaggle", "image", "ready", "生图", "ComfyUI 批处理 · zimage / qwen21t"},
+		{"kaggle", "avatar", "ready", "口播数字人", "InfiniteTalk I2V · WanGP headless + 4步 LoRA（零 CU）"},
 		{"kaggle", "vsr", "planned", "视频超分", "未评估 · docs/TODO.md"},
 	}
 

@@ -1,0 +1,24 @@
+[
+  {
+    "name": "ita_demo_01",
+    "image": "inputs/lightning_cat.jpg",
+    "audio": "/tmp/havatar_test_zh.wav",
+    "prompt": "A person speaking naturally to the camera, lip-synced, steady framing.",
+    "seconds": 12,
+    "duration": "12s",
+    "seed": 42,
+    "resolution": "480p",
+    "out_dir": "/kaggle/working/outputs"
+  },
+  {
+    "name": "ita_demo_02",
+    "image": "inputs/ref_char_front.jpeg",
+    "audio": "/tmp/havatar_test_zh.wav",
+    "prompt": "A person speaking naturally with a warm smile.",
+    "seconds": 10,
+    "duration": "10s",
+    "seed": 43,
+    "resolution": "480p",
+    "out_dir": "/kaggle/working/outputs"
+  }
+]

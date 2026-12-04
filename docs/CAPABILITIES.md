@@ -1,6 +1,6 @@
 # 能力矩阵（平台 × 能力）
 
-> 最后更新：2026-12-05 · 对应 h3ctl v0.3.7（口播数字人真机全部结题：`havatar`×L4 实测 4h/条无产物、`longcat`×L4 出片但 1h/条只覆盖首个滑窗、`longcat`×T4 加载阶段 AssertionError，**三条路径均不可生产**，要分钟级交付需 A100；样片 `samples/avatar/longcat_l4_probe.mp4`）。v0.3.6：havatar 真机实测 + resolution/sage 两坑修复。v0.3.5：新增口播数字人 `h3ctl gen --mode avatar`、gate ≥24G、看板新增 `avatar` 能力。v0.3.4：Kaggle 视频超分改 SeedVR2 原生多卡 frame-level 并行；v0.3.3：生图全链路收官）
+> 最后更新：2026-12-05 · 对应 h3ctl v0.3.9（新增 Kaggle `infinitetalk` 口播线 `h3ctl kaggle avatar`：WanGP headless I2V + lightx2v 4 步，0 CU）。v0.3.8：口播数字人真机全部结题：`havatar`×L4 实测 4h/条无产物、`longcat`×L4 出片但 1h/条只覆盖首个滑窗、`longcat`×T4 加载阶段 AssertionError，**三条路径均不可生产**，要分钟级交付需 A100；样片 `samples/avatar/longcat_l4_probe.mp4`）。v0.3.6：havatar 真机实测 + resolution/sage 两坑修复。v0.3.5：新增口播数字人 `h3ctl gen --mode avatar`、gate ≥24G、看板新增 `avatar` 能力。v0.3.4：Kaggle 视频超分改 SeedVR2 原生多卡 frame-level 并行；v0.3.3：生图全链路收官。
 > 单一事实源：本文件 + `h3ctl stations` + 看板 `/api/state.capabilities`。
 
 ## 总览（功能 × 平台）
@@ -10,7 +10,7 @@
 | **生视频** | ✅ `h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` |
 | **生图** | ✅ `qwen21t` × L4 / `zimage` × T4 / `h3image` × A100（**多 `--lora` + `--upscale 2x\|4x` 均已实机通过**）<br>入口 `h3ctl gen --mode t2i\|edit\|iupscale` | ✅ 无头 ComfyUI：**`qwen21t` T4×2 跨卡常驻（t2i 热态 26s/张 ⭐ · 中文/RGBA/单双图编辑全通）** / `zimage`（单卡 32s · 双卡 ~25s · LoRA 36–40s）<br>入口 `h3ctl kaggle image` |
 | **视频超分** | ✅ **主力方案已定**：`vsr` × **L4 双档**（3B FP8 9m53s/CU≈0.52 吞吐主力 · 7B FP8 11m30s/CU≈0.46 画质优选）；T4 仅兼容兜底<br>入口 `h3ctl upscale` | 🟡 **原生多卡短样本实测通过**：SeedVR2 `--cuda_device 0,1` 单任务 frame-level 并行 + `temporal_overlap=3` 边界混合，3B GGUF Q4 25 帧零 OOM、两卡全程参与已坐实。1s 素材端到端 17m21s / GPU 0.21h，比 Colab L4 同 25 帧慢 7.6×（GPU 代差+FP8 为主，非多卡）；不宜按秒碎片跑。**7B 预计耗时过长已决定不测**；全片/单卡基线待做<br>入口 `h3ctl kaggle upscale` |
-| **口播数字人** | ⚠️ `havatar` × **L4** 实测 4h/条无产物、`longcat` × L4 实测出片但 1h/条、`longcat` × T4 加载阶段即失败，**三条路径均不可生产**（要分钟级需 A100，未测）<br>入口 `h3ctl gen --mode avatar --ref 人像 --audio 音频` | ⛔ 不做（T4 sm_75 有 INT8 但无 BF16/FP8，longcat 加载阶段 AssertionError；HunyuanAvatar 不上 Kaggle） |
+| **口播数字人** | ⚠️ `havatar` × **L4** 实测 4h/条无产物、`longcat` × L4 实测出片但 1h/条、`longcat` × T4 加载阶段即失败，**三条 Colab 路径均不可生产**（要分钟级需 A100，未测）<br>入口 `h3ctl gen --mode avatar --ref 人像 --audio 音频` | 🟡 **`infinitetalk` I2V**（WanGP headless + lightx2v 4 步，0 CU；一图+音频→口播，480p 上限 ~40s）<br>入口 `h3ctl kaggle avatar --ref 人像 --audio 音频`；无 BF16/FP8 走 INT8/换出 |
 
 图例：✅ 可用 · 🟡 规划/未评估 · ⛔ 不可用。
 
@@ -30,7 +30,7 @@
 | `h3core` | A100 | ≥34G | video | 共享底座预载（TE + 双 VAE） | ~30.5GB | — |
 | `h3tao` | A100 | ≥34G | video | fl2v 实验·TaoMate 3 步（已挂起） | DiT+LoRA ~24GB | — |
 
-**默认路由**：t2v → `h3pika` · fl2v → `h3turbo` 4 步 · ref2v → `h3pika` · 生图/中文/编辑 → `qwen21t` × L4（或 Kaggle `zimage` 0 CU）· 超分 → `vsr` × L4 · 口播数字人 → `havatar` × L4（`longcat` 仅探针）。
+**默认路由**：t2v → `h3pika` · fl2v → `h3turbo` 4 步 · ref2v → `h3pika` · 生图/中文/编辑 → `qwen21t` × L4（或 Kaggle `zimage` 0 CU）· 超分 → `vsr` × L4 · 口播数字人 → **Kaggle `infinitetalk` 0 CU 优先**（Colab 三路径均不可生产：`havatar`/`longcat`）。
 
 ## 各能力详情
 
@@ -75,6 +75,15 @@
 - 分辨率：352×640 / 480×832 / 544×960 / 704×1280（上限 720p）。
 - 批量：`--jobs jobs.json`，一个 kernel 连跑多条，逐条外推 Dataset。
 
+### Kaggle · 口播数字人（`infinitetalk`，WanGP headless，0 CU）
+
+- **模型**：InfiniteTalk（MeiGen-AI，Apache-2.0）I2V 单说话人 480p 14B，经 WanGP `shared.api` headless 调用（**不走 ComfyUI/隧道**）；官方 INT8 预量化权重 `wan2.1_infinitetalk_single_14B_quanto_mbf16_int8.safetensors` + **lightx2v 4 步蒸馏 LoRA**（`Wan21_I2V_14B_lightx2v_cfg_step_distill_lora_rank64`）。
+- **契约**：一图（`--ref`，I2V 首帧 `image_refs`）+ 一段音频（`--audio`，`audio_guide`）→ 口播 mp4；`video_prompt_type=KI`、`audio_prompt_type=A`，滑窗 81/overlap 9，帧数 4n+1@25fps，上限 ~40s（官方 `--max_frame_num` 1000 帧）。任务模板按 10~15s 切（剪辑粒度）。
+- **命令**：`h3ctl kaggle avatar --name X --ref 人像.jpg --audio 旁白.wav --seconds 12 --resolution 480p`；批量 `--jobs jobs.avatar.json`（逐条外推 Dataset 增量拉回）；`--dry-run` 只组 notebook。
+- **引擎**：`runtime/kaggle/engine/run_infinitetalk.py`（仿 `run_h3_batch.py` 的 `BATCH_RESULT` 逐条契约，但走 WanGP `shared.api`）；notebook 模板 `step1_infinitetalk.py`（装依赖 + 预取 INT8/LoRA）+ `step2_infinitetalk.py`（注入 jobs/refs/audio + 跑批 + 外推）。
+- **显存**：T4 `sm_75` 无 BF16/FP8，INT8 + WanGP mmgp `--profile 4` 分块换出；不传 attention（T4 无 sage，硬传静默零产物 — 2026-12-04 avatar 实测坑）。WanGP 主线单进程单卡，`T4×2` 当前按单卡跑；官方 torchrun+FSDP/Ulysses 双卡合跑一条是可选后续项（sm_75 未验证，失败即记录停）。
+- **成本**：0 CU，占 Kaggle 45h/周配额。实测数据与目检见 `data/avatar-benchmark.md`。
+
 ### Kaggle · 生图（`zimage` 实机已验证，0 CU）
 
 - 栈：ComfyUI 无头批处理（本地 `127.0.0.1:8188/8189`，装在 `/kaggle/tmp/ComfyUI`），由 Go `h3ctl kaggle image` 组装 notebook 并推送/轮询/拉产物/自动补做。
@@ -104,6 +113,7 @@
   {"platform":"colab","capability":"avatar","status":"ready","label":"口播数字人"},
   {"platform":"kaggle","capability":"video","status":"ready","label":"生视频"},
   {"platform":"kaggle","capability":"image","status":"ready","label":"生图"},
+  {"platform":"kaggle","capability":"avatar","status":"ready","label":"口播数字人"},
   {"platform":"kaggle","capability":"vsr","status":"planned","label":"视频超分"}
 ]
 ```
@@ -128,6 +138,7 @@
 | Colab 口播数字人 | `h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav [--profile havatar\|longcat]` |
 | Kaggle 生视频 | `h3ctl kaggle gen …` |
 | Kaggle 生图 | `h3ctl kaggle image --profile zimage\|qwen21t …` |
+| Kaggle 口播数字人 | `h3ctl kaggle avatar --ref 人像.jpg --audio 旁白.wav [--seconds 12] [--jobs jobs.avatar.json]` |
 | Kaggle 超分（原生多卡） | `h3ctl kaggle upscale --input X.mp4 --profile 3b --gpus 2` |
 | 看板 | `h3ctl dashboard` |
 | 产物目录配置 / 清理 | `h3ctl config [set output_dir <目录>]` / `h3ctl clean [--outputs\|--preview]` |

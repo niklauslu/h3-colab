@@ -1,8 +1,18 @@
 # 口播数字人（Avatar）实测记录
 
-> 状态：2026-12-04 接入。`havatar` × L4 = 主力交付（HunyuanVideo-Avatar，**实测不可用**）；`longcat` × L4 = 探针（LongCat Avatar 1.6，**实测出片但 1 小时/条**）；`longcat` × T4 = 探针（**实测模型加载阶段即失败，不可行**）。三者均非生产可用，口播数字人暂无可生产机型。
+> 状态：2026-12-04 接入。`havatar` × L4 = 主力交付（HunyuanVideo-Avatar，**实测不可用**）；`longcat` × L4 = 探针（LongCat Avatar 1.6，**实测出片但 1 小时/条**）；`longcat` × T4 = 探针（**实测模型加载阶段即失败，不可行**）；`infinitetalk` × Kaggle T4 = **零 CU 新线，离线实现完成、待真机**（WanGP headless I2V + lightx2v 4 步）。Colab 三路径均非生产可用，Kaggle 是当前唯一有希望的口播路径。
 > 用户入口：`h3ctl gen --mode avatar`；本文件只记数据与许可结论，不记命令用法（用法见 `h3-colab` skill 的「口播数字人专项」）。
 > 数据纪律：**同输入、同帧、同参数才可比**；跨平台只作量级参考；不同输入的结论不可相除。CU 口径来自 `colab usage` 前后读数（余额差），非时长估算。
+
+## 🟡 Kaggle `infinitetalk` I2V（0 CU）：离线实现完成，待真机验证
+
+**用户任务（2026-12-05）新增的零 CU 口播线**——Colab 三路径均不可生产后，转 Kaggle InfiniteTalk：
+
+- **接入**：WanGP 主线 `shared.api` headless（模型 `infinitetalk`，I2V 单说话人 480p 14B），官方 INT8 预量化权重 + lightx2v 4 步蒸馏 LoRA；媒体键 `image_refs`（首帧）+ `audio_guide`（音频）、`video_prompt_type=KI` / `audio_prompt_type=A`、滑窗 81/overlap 9、4n+1@25fps、上限 ~40s（1000 帧）。源码级事实来自 WanGP `defaults/infinitetalk.json` 与 `shared/deepy/settings/gen_video_with_speech/Infinitalk.json`（2026-12-05 核实，不重新调研）。
+- **实现**：`runtime/kaggle/engine/run_infinitetalk.py`（批处理引擎，复用 `BATCH_RESULT` 逐条外推契约）+ notebook `step1_infinitetalk.py`（装依赖/预取权重）/ `step2_infinitetalk.py`（注入 jobs/refs/audio + 跑批）；入口 `h3ctl kaggle avatar`（`kaggle_avatar.go`），支持单条与 `--jobs` 批量、音频/参考图 base64 内联（notebook 1MB 上限内）。
+- **离线验证全绿**：py_compile、`make vet/test/build`、单条/批量 `--dry-run`（notebook 558KB/604KB，远低于 1MB）、notebook 内容完整性（引擎/JOBS/音频 b64/refs b64/外推 Dataset 均在）、DRY 帧数对齐（4n+1、40s→997 帧封顶）。
+- **待真机**：成本 0 CU（45h/周配额），首次下载 INT8 权重 ~14GB；拟人化猫脸（`inputs/lightning_cat.jpg`）口型效果是核心验证项——猫脸非真人训练分布，可能口型弱/崩坏，**不设预期、如实记录**。真机数据（冷启动/单条耗时/GPU 配额/目检）待跑通后补。
+- **双卡**：当前按单卡（WanGP 主线单进程单卡）；官方 torchrun+FSDP/Ulysses 双卡合跑一条是可选后续项，sm_75 未验证，失败即记录停。
 
 ## 🔴 实机实测结论（2026-12-05 凌晨）：longcat × T4 模型加载阶段即 AssertionError，不可行
 
@@ -130,6 +140,8 @@
 |---|---|---|
 | **HunyuanVideo-Avatar**（腾讯） | **Tencent Hunyuan Community License Agreement**（非 Apache/非 MIT；版权 THL A29 Limited） | 免费、可商用（全球除 EU/英国/韩国）；**月活 >1 亿需向腾讯单独申请授权**；不得用其输出/权重蒸馏改进其他模型；分发须附协议与 Notice、标注 "Powered by Tencent Hunyuan"；遵守 AUP（禁军事/深度伪造/侵权等）。来源：HF `tencent/HunyuanVideo-Avatar` 的 LICENSE/Notice.txt |
 | **LongCat-Video-Avatar 1.6**（美团） | **MIT**（权重与仓库贡献均 MIT） | 可自由商用/修改/分发/闭源集成，仅需保留版权与许可文本；**不授予美团商标与专利使用权**；下游需自行遵守数据保护/隐私/内容安全法规。来源：HF `meituan-longcat/LongCat-Video-Avatar-1.6` 模型卡 |
+| **InfiniteTalk**（MeiGen-AI） | **Apache-2.0**（仓库 LICENSE 节：模型权重 Apache-2.0，作者不主张生成内容的权利） | 干净可商用；须遵守 Apache-2.0 与 AUP（不得用于违法/伤害/造谣/针对弱势群体等）；生成内容合规责任在使用方。来源：GitHub `MeiGen-AI/InfiniteTalk` README §License（2026-12-05 核实） |
+| **lightx2v 4 步 LoRA**（accelerator） | 权重托管于 `DeepBeepMeep/Wan2.1` `loras_accelerators/` | 经 WanGP 官方预设 `Infinitalk.json` 引用；上游 lightx2v 项目许可请商用前自行复核；本仓库仅运行时下载不分发 |
 | **WanGP**（推理框架） | 见上游仓库 `deepbeepmeep/WanGP` | 本仓库仅作为推理引擎调用，不分发其代码；使用前核对上游许可 |
 
 > 商用落地前请自行复核上游最新许可文本；本表仅为接入时（2026-12-04）的核对记录，不构成法律意见。

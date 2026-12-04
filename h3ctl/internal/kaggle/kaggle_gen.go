@@ -43,6 +43,9 @@ func CmdKaggle(args []string) error {
              --profile zimage|qwen21t  --mode t2i|edit  --workers auto|1|2  --name N
              --prompt "..." | --prompt-file F  --width 1024  --height 1024  --seed 42
              --ref 画布.jpg [--ref 材料.jpg]  --jobs jobs.image.json(批量)  --out 目录  --timeout N  --dry-run
+  avatar     口播批处理(InfiniteTalk I2V, WanGP headless, 零 CU): 一图+音频→口播视频
+             --name N  --ref 人像.jpg  --audio 旁白.wav(10~15s)  --prompt "..."  --seconds 12
+             --resolution 480p|720p  --seed 42  --jobs jobs.avatar.json(批量)  --out 目录  --timeout N  --dry-run
   status [slug]       最新运行状态(无参读 ~/.h3ctl/kaggle_state.json)
   logs [slug] [--follow]   运行日志(RUNNING 期平台返回空, 属正常)
   output [slug] [--out|-p 目录]  拉取产物(429 自动退避)
@@ -56,6 +59,8 @@ func CmdKaggle(args []string) error {
 		return cmdKaggleGen(rest)
 	case "image":
 		return cmdKaggleImage(rest)
+	case "avatar":
+		return cmdKaggleAvatar(rest)
 	case "upscale":
 		return cmdKaggleUpscale(rest)
 	case "status":
@@ -149,7 +154,7 @@ func CmdKaggle(args []string) error {
 		fmt.Print(out)
 		return nil
 	default:
-		return fmt.Errorf("未知子命令 %q (可用: gen/image/upscale/status/logs/output/quota/list, 无参看帮助)", sub)
+		return fmt.Errorf("未知子命令 %q (可用: gen/image/avatar/upscale/status/logs/output/quota/list, 无参看帮助)", sub)
 	}
 }
 

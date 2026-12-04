@@ -7,6 +7,15 @@
 
 # Changelog
 
+## [0.3.9] - 2026-12-05
+
+### 新增 Kaggle 口播线 infinitetalk（零 CU，WanGP headless I2V + lightx2v 4 步）
+
+- **新入口**：`h3ctl kaggle avatar --ref 人像.jpg --audio 旁白.wav [--seconds 12 --resolution 480p]`，支持 `--jobs` 批量、`--dry-run`；风格仿 kaggle gen 线（notebook 组装 → push → 轮询 → 逐条外推 Dataset → 拉产物）。Colab 三路径实测不可生产后，Kaggle 零 CU 线是当前唯一有希望的口播路径。
+- **引擎**：`runtime/kaggle/engine/run_infinitetalk.py`（WanGP `shared.api` headless，不经 ComfyUI/隧道；model_type=infinitetalk，官方 INT8 权重 + lightx2v 4 步 LoRA，媒体键 image_refs/audio_guide、KI/A、滑窗 81/9、4n+1@25fps、上限 ~40s）+ notebook `step1_infinitetalk.py`/`step2_infinitetalk.py`。参数来自 WanGP v20 源码级核实（defaults/infinitetalk.json + Infinitalk.json 预设）。
+- **验证**：py_compile、`make vet/test/build`、单条/批量 dry-run（notebook 558/604KB）、notebook 内容完整性、帧数对齐（40s→997 帧封顶）全绿。真机数据待跑；拟人化猫脸口型效果是核心验证项（不设预期、如实记录）。
+- **登记**：CAPABILITIES（Kaggle 口播格 + 详情 + 路由 + 入口 + 看板 capabilities）、看板新增 `kaggle/avatar` 格、README 双语、SKILL.md（新增 Kaggle 口播专项）、avatar-benchmark（Kaggle 段 + InfiniteTalk Apache-2.0 credits）、embed.go/config_test（3 个新引擎文件）、版本 0.3.8→0.3.9。
+
 ## [0.3.8] - 2026-12-05
 
 ### 口播数字人全机型结题：longcat × T4 加载阶段失败，三路径均不可生产
