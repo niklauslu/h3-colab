@@ -1,6 +1,6 @@
 # 能力矩阵（平台 × 能力）
 
-> 最后更新：2026-12-04 · 对应 h3ctl v0.3.5（新增口播数字人 `h3ctl gen --mode avatar`：`havatar`×L4 主力（HunyuanVideo-Avatar + WanGP 官方 INT8 预量化 + sage-attention）、`longcat`×L4 探针（LongCat Avatar 1.6 + 8 步蒸馏 + KV Q4_RAM）；gate ≥24G；看板新增 `avatar` 能力。v0.3.4：Kaggle 视频超分改 SeedVR2 原生多卡 frame-level 并行；v0.3.3：生图全链路收官）
+> 最后更新：2026-12-04 · 对应 h3ctl v0.3.7（口播数字人 L4 真机结题：`havatar` 实测 4h/条主动终止无产物、`longcat` 实测出片但 1h/条且只覆盖首个滑窗，**两者均不可生产**，要分钟级交付需 A100；样片 `samples/avatar/longcat_l4_probe.mp4`）。v0.3.6：havatar 真机实测 + resolution/sage 两坑修复。v0.3.5：新增口播数字人 `h3ctl gen --mode avatar`、gate ≥24G、看板新增 `avatar` 能力。v0.3.4：Kaggle 视频超分改 SeedVR2 原生多卡 frame-level 并行；v0.3.3：生图全链路收官）
 > 单一事实源：本文件 + `h3ctl stations` + 看板 `/api/state.capabilities`。
 
 ## 总览（功能 × 平台）
@@ -10,7 +10,7 @@
 | **生视频** | ✅ `h3pika` / `h3turbo` / `h3omni` × A100<br>入口 `h3ctl gen --mode t2v\|fl2v\|ref2v` | ✅ Wan2GP H3 批处理，480p/720p<br>入口 `h3ctl kaggle gen` |
 | **生图** | ✅ `qwen21t` × L4 / `zimage` × T4 / `h3image` × A100（**多 `--lora` + `--upscale 2x\|4x` 均已实机通过**）<br>入口 `h3ctl gen --mode t2i\|edit\|iupscale` | ✅ 无头 ComfyUI：**`qwen21t` T4×2 跨卡常驻（t2i 热态 26s/张 ⭐ · 中文/RGBA/单双图编辑全通）** / `zimage`（单卡 32s · 双卡 ~25s · LoRA 36–40s）<br>入口 `h3ctl kaggle image` |
 | **视频超分** | ✅ **主力方案已定**：`vsr` × **L4 双档**（3B FP8 9m53s/CU≈0.52 吞吐主力 · 7B FP8 11m30s/CU≈0.46 画质优选）；T4 仅兼容兜底<br>入口 `h3ctl upscale` | 🟡 **原生多卡短样本实测通过**：SeedVR2 `--cuda_device 0,1` 单任务 frame-level 并行 + `temporal_overlap=3` 边界混合，3B GGUF Q4 25 帧零 OOM、两卡全程参与已坐实。1s 素材端到端 17m21s / GPU 0.21h，比 Colab L4 同 25 帧慢 7.6×（GPU 代差+FP8 为主，非多卡）；不宜按秒碎片跑。**7B 预计耗时过长已决定不测**；全片/单卡基线待做<br>入口 `h3ctl kaggle upscale` |
-| **口播数字人** | ✅ `havatar` × **L4**（HunyuanVideo-Avatar，WanGP 官方 INT8 预量化 + sage，≥24G）；🟡 `longcat` × L4 探针（LongCat Avatar 1.6，8 步蒸馏 + KV Q4_RAM）<br>入口 `h3ctl gen --mode avatar --ref 人像 --audio 音频` | ⛔ 不做（T4 sm_75 无 INT8/sage 内核，HunyuanAvatar 不上 Kaggle） |
+| **口播数字人** | ⚠️ `havatar` × **L4** 实测 4h/条无产物、`longcat` × L4 实测出片但 1h/条，**L4 均不可生产**（要分钟级需 A100，未测）<br>入口 `h3ctl gen --mode avatar --ref 人像 --audio 音频` | ⛔ 不做（T4 sm_75 无 INT8/sage 内核，HunyuanAvatar 不上 Kaggle） |
 
 图例：✅ 可用 · 🟡 规划/未评估 · ⛔ 不可用。
 
@@ -25,8 +25,8 @@
 | `qwen21t` | L4 | ≥14G | image | 生图便宜档·Qwen2.1-Turbo 20B INT8（t2i/编辑/中文/RGBA 21s ⭐） | ~30GB | ~0.01 CU/张 |
 | `zimage` | T4 | ≥14G | image | 生图最便宜档·Z-Image-Turbo 6B（8 步热跑 53s） | ~21GB | ~0.02 CU/张 |
 | `vsr` | L4 | ≥14G | vsr | 视频超分·SeedVR2 双档（3B FP8 9m53s/CU≈0.52 主力 · 7B FP8 11m30s/CU≈0.46 画质优选；124 帧 / 音轨回混）；T4 兜底 | DiT+VAE：3B ~4.5GB / 7B ~9GB | L4 0.46–0.52 CU |
-| `havatar` | L4 | ≥24G | avatar | 口播主力·HunyuanVideo-Avatar（WanGP 官方 INT8 预量化 + sage-attention；单条 13s/12.25s 格点） | INT8 权重 ~14GB + TE/VAE | 未实测（L4 供给不足；CU 上限 3） |
-| `longcat` | L4 | ≥24G | avatar | 口播探针·LongCat Avatar 1.6（8 步蒸馏 + KV Q4_RAM；分钟级滑动窗） | INT8 ~14GB + 双 LoRA | 探针（未实测；可能 OOM） |
+| `havatar` | L4 | ≥24G | avatar | 口播·HunyuanVideo-Avatar（WanGP 官方 INT8 预量化 + sdpa；单条 13s/12.25s 格点） | INT8 权重 ~14GB + TE/VAE | 实测 4h/条无产物·L4 不可用（CU≈3.1） |
+| `longcat` | L4 | ≥24G | avatar | 口播探针·LongCat Avatar 1.6（8 步蒸馏 + KV Q4_RAM；93 帧滑窗） | INT8 ~14GB + 双 LoRA | 实测出片 1h/条·不可生产（CU≈4.31） |
 | `h3core` | A100 | ≥34G | video | 共享底座预载（TE + 双 VAE） | ~30.5GB | — |
 | `h3tao` | A100 | ≥34G | video | fl2v 实验·TaoMate 3 步（已挂起） | DiT+LoRA ~24GB | — |
 
@@ -66,7 +66,7 @@
 - 引擎：`runtime/colab/avatar_engine.py`（WanGP `shared.api` 作为库调用，非用户脚本）；契约 `mode=avatar` 不经 ComfyUI `/prompt`，复用 `/result`+`/files`。**WanGP 单进程单卡，不做双卡合跑**。
 - 冷启动：HF CDN 直连预取 INT8 权重；官方预量化文件即天然落盘缓存，会话内二次起直接命中（无需 `--save-quantized`，该 flag 对 avatar 反而关量化）。
 - 许可：HunyuanAvatar = **Tencent Hunyuan Community License**（非 Apache：月活 >1 亿需单独授权、地域排除 EU/UK/韩国、不得蒸馏改进他模、须标 "Powered by Tencent Hunyuan"）；LongCat 1.6 权重 = **MIT**（不授予美团商标/专利）。详见 `data/avatar-benchmark.md` credits。
-- 实测数据与 A/B 结论见 `data/avatar-benchmark.md`。**2026-12-04 实机实测因 Colab L4 供给不足（`Service Unavailable`，3 次建站失败）未完成，CU 零消耗；代码/契约已由离线 mock + dry-run 验证，待 L4 供给恢复补测。**
+- 实测数据与 A/B 结论见 `data/avatar-benchmark.md`。**2026-12-04 L4 真机两档案均已实测结题：`havatar` 13B 单条约 4h（主动终止、无产物、CU≈3.1），`longcat` 8 步蒸馏约 1h 出片（93 帧/3.72s、CU≈4.31、样片 `samples/avatar/longcat_l4_probe.mp4`）；两者 L4 均不可生产，要分钟级交付需 A100（未测）。**
 
 ### Kaggle · 生视频
 

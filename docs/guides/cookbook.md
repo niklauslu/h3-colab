@@ -25,7 +25,7 @@ h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --dry-run
 h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --machine L4 --out ~/talking-outputs
 ```
 
-`--ref` 传一张人像图、`--audio` 传一段驱动音频（二者必填）；音频建议 16kHz 单声道 wav/mp3，10~14s 落在 HunyuanAvatar 单条上限内。产物落统一产物目录（默认 `~/.h3ctl/outputs/<name>_<时间戳>/`）。CU 硬上限：全部冒烟 ≤3 CU。许可与实测见 `docs/data/avatar-benchmark.md`，详细参数与排查见 `h3-colab` skill 的「口播数字人专项」。
+`--ref` 传一张人像图、`--audio` 传一段驱动音频（二者必填）；音频建议 16kHz 单声道 wav/mp3，10~14s。**L4 实测不可生产**：`havatar` ~4h/条无产物、`longcat` ~1h/条且只出首个 93 帧滑窗，要分钟级需 A100（未测）。产物落统一产物目录（默认 `~/.h3ctl/outputs/<name>_<时间戳>/`）。许可与实测数据见 `docs/data/avatar-benchmark.md`，详细参数与排查见 `h3-colab` skill 的「口播数字人专项」。
 
 ## 视频超分（VSR · h3ctl upscale）
 

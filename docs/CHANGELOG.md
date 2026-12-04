@@ -7,6 +7,15 @@
 
 # Changelog
 
+## [0.3.7] - 2026-12-04
+
+### 口播数字人 L4 结题：longcat 出片（首个可交付样片），两档案均不可生产
+
+- **longcat × L4 真机实测出片**：SSH 隧道仍 403，全程 `colab exec` 在 kernel 内直拉 `avatar_engine.py`（`start_new_session=True` + 重试循环治 Popen 被 SIGTERM）+ `colab upload/download`，绕开 h3api 的 phase gate 与 SSH。引擎 `elapsed_s=3576.1`（**59m36s**）产出 `samples/avatar/longcat_l4_probe.mp4`（H.264 1408×656 / 25fps / **93 帧 / 3.72s** + AAC，4.26MB，md5 `033fc15f…` 远端/本地一致）。量化确认官方 INT8（`longcat_avatar_v1_6_int8_convrot.safetensors`），8 步蒸馏 + KV Q4_RAM，GPU 100% / 峰值 ~9.8GB 无 OOM。
+- **诚实的限制**：10.13s 输入音频只出 3.72s（**仅首个 93 帧滑窗，未拼满全程**）；占位人像、非正式定妆照；1h/条不可生产。30 帧拼图目检：口型有张合、造型（白衣/发型/红腰带）一致、无明显漂移，属定性非盲测。CU 101.34→97.03（≈4.31 CU）。VM 已停、`Usage rate 0.00/hr`。
+- **关键认知修正**：avatar 引擎只依赖 WanGP `shared.api`，**不需要 ComfyUI**。`h3ctl load` 重启 ComfyUI 时因 WanGP 把 `comfy-kitchen` 降到 0.2.35（requirements 要 0.2.42，缺 `int8_decode`）导致 `phase=ready` 不成立、load 超时失败——这是通用外壳 gate 对口播的误伤，直驱引擎不受影响。
+- **结题结论**：`havatar`（4h/条无产物）+ `longcat`（1h/条出片但只首个滑窗）在 L4 均不可生产；要完整 10s 口播 + 分钟级交付需 A100（未测）。CAPABILITIES/stations/看板标签、样片库、实测文档均已同步；版本 0.3.6→0.3.7。
+
 ## [0.3.6] - 2026-12-04
 
 ### 口播数字人真机实测 + 两个真机 bug 修复

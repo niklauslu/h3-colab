@@ -30,7 +30,7 @@ HF token 放 `~/.h3ctl/hf_token.txt`（绝不入库，也绝不内嵌进二进�
 | 「批量出 N 条」 | 循环 `h3ctl gen`（换 seed 抽卡；同参重交=缓存命中秒回）|
 | 「把这条/这批视频超分到 1080p」 | `h3ctl upscale --input <文件或目录> --session vsr --resolution 1080`（自动建 VSR 站、回混音轨、下载到统一产物目录；**唯一用户入口**，详见 `h3-colab` skill 的「视频超分专项」）|
 | 「用这张人像 + 这段音频做口播」 | `h3ctl up havatar havatar` → `h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --seconds 12 --name demo`（HunyuanAvatar × L4 主力；gate ≥24G；**唯一用户入口**，详见 `h3-colab` skill 的「口播数字人专项」）|
-| 「试一下 LongCat 口播」 | `h3ctl up longcat longcat` → `h3ctl gen --mode avatar --profile longcat --ref 人像.jpg --audio 旁白.wav --kv-cache Q4_RAM --name probe`（探针；OOM 即结题记「需 A100」）|
+| 「试一下 LongCat 口播」 | `h3ctl up longcat longcat` → `h3ctl gen --mode avatar --profile longcat --ref 人像.jpg --audio 旁白.wav --kv-cache Q4_RAM --name probe`（L4 实测出片但 ~1h/条、仅首个 93 帧滑窗，不可生产；要分钟级需 A100）|
 | 「改一下默认下载目录 / 清理缓存」 | `h3ctl config set output_dir <目录>`（默认 `~/.h3ctl/outputs`）；`h3ctl clean` 看占用，`h3ctl clean --outputs` / `--preview` 清理 |
 | 「换个方案」 | `h3ctl load <档案> h3`（盘上已有文件时 ~1-3min 纯换表）|
 | 「盘上有哪些方案」 | `h3ctl loaded h3` |

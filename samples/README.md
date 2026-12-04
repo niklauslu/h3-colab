@@ -1,6 +1,6 @@
-# 样片库（2026-12-03 更新）
+# 样片库（2026-12-04 更新）
 
-> 全部为实测产出，复现参数见各目录与 `docs/data/test-log.md`。
+> 全部为实测产出，复现参数见各目录与 `docs/data/test-log.md` / `docs/data/vsr-benchmark.md` / `docs/data/avatar-benchmark.md`。
 > 生图档位：Colab A100（`h3image`）/ L4（`qwen21t` ~0.01 CU/条）/ T4（`zimage` ~0.02 CU/条）+ **Kaggle T4×2（`zimage` 0 CU，45h GPU/周，单卡 32s / 双卡 ~25s / LoRA 36–40s）**。
 
 ## 视频三模式（H3 · h3turbo/h3pika 配方 · A100 · 1344×768·124f·5s 带音频）
@@ -62,3 +62,9 @@
 - `vsr/test_h264_l4_full_2x.mp4` — **L4 3B 主力档全片 2× 实测样片**（输入 `inputs/test_h264.mp4` 768×448·124帧·5.17s → 输出 **1536×896 / 24fps / 124 帧无损 + AAC 音轨回混**，全链路 589s / 9m53s / CU≈0.52）
 - `vsr/test_h264_l4_7b_2x.mp4` — **L4 7B 画质优选档同片样片**（1536×896 / 124帧 / AAC，端到端 690s / CU≈0.46，毛发/皮肤/眼镜反光质感可辨提升）
 - `vsr/test_h264_kaggle_t4x2_3b_g2_25f.mp4` — **Kaggle T4×2 原生多卡短样本**（SeedVR2 3B GGUF Q4，`--cuda_device 0,1` frame-level 并行 + `temporal_overlap=3`；25 帧 2× → 1536×896 / 24fps / AAC，引擎 944s，零 OOM）
+
+## 口播数字人（WanGP · Colab L4）
+
+> 完整实测数据与许可见 `docs/data/avatar-benchmark.md`。两档案 L4 均**不可生产**，仅留档样片。
+
+- `avatar/longcat_l4_probe.mp4` — **longcat × L4 首个成片**（LongCat Avatar 1.6，官方 INT8 + 8 步蒸馏 + KV Q4_RAM；占位人像 + 10.13s 中文音频 → 1408×656 / 25fps / **93 帧 / 3.72s** + AAC，4.26MB；耗时 59m36s / CU≈4.31，只覆盖首个滑窗。口型有张合、造型一致，目检定性）

@@ -1,8 +1,21 @@
 # 口播数字人（Avatar）实测记录
 
-> 状态：2026-12-04 接入。`havatar` × L4 = 主力交付（HunyuanVideo-Avatar）；`longcat` × L4 = 探针（LongCat Avatar 1.6，允许失败结题）。
+> 状态：2026-12-04 接入。`havatar` × L4 = 主力交付（HunyuanVideo-Avatar，**实测不可用**）；`longcat` × L4 = 探针（LongCat Avatar 1.6，**实测出片但 1 小时/条**）。两者均非生产可用，L4 不适合口播数字人。
 > 用户入口：`h3ctl gen --mode avatar`；本文件只记数据与许可结论，不记命令用法（用法见 `h3-colab` skill 的「口播数字人专项」）。
 > 数据纪律：**同输入、同帧、同参数才可比**；跨平台只作量级参考；不同输入的结论不可相除。CU 口径来自 `colab usage` 前后读数（余额差），非时长估算。
+
+## 🟡 实机实测结论（2026-12-04 深夜）：longcat × L4 出成片，但 ≈1 小时/条且只覆盖首个滑窗
+
+**探针跑通并拿到真实成片**——`longcat` 是本项目第一个有产物的口播数字人档案：
+
+- **驱动路径**：SSH 隧道仍 403（与 havatar 同）；全程 `colab exec` 在 kernel 内直接后台拉 `avatar_engine.py`（`start_new_session=True`）+ `colab upload/download`，绕开 h3api 的 phase gate 与 SSH。**更关键的是 avatar 引擎只依赖 WanGP 的 `shared.api`，根本不需要 ComfyUI**：`h3ctl load` 重启 ComfyUI 后因 `comfy-kitchen` 版本被 WanGP 降到 0.2.35（requirements 要 0.2.42，缺 `int8_decode`）导致 `phase=ready` 永远不成立、load 超时失败——但这是通用外壳 gate 对口播的误伤，直驱引擎不受影响。
+- **量化与参数**：`engine.log` 确认 `prequantized=/content/WanGP/ckpts/longcat_avatar_v1_6_int8_convrot.safetensors`（官方 INT8），`cli_args=["--profile","4"]`；settings = 8 步蒸馏 / `guidance=1` / `sample_solver=distill` / 滑窗 93·overlap 13 / KV `Q4_RAM` / 1280x720。
+- **性能实测（决定性）**：引擎 `elapsed_s=3576.1`（**59m36s**）跑出成片。GPU 全程 100%，显存峰值 ~9.8GB（KV Q4_RAM 卸载生效，远未触顶 22GB），无 OOM、无卡死。进度按滑窗分段推进（每段独立 inference→decoding，pct 会重置），约 3 段串行。
+- **成片**：`samples/avatar/longcat_l4_probe.mp4`（md5 `033fc15feea3c95dad34f85ea81800c6`），H.264 **1408×656 / 25fps / 93 帧 / 3.72s** + AAC 音轨，4.26MB。远端口令大小与本地下载 md5 完全一致。
+- **限制（如实标注）**：① 输入音频 10.13s，成片仅 3.72s（93 帧）——**只覆盖首个滑窗，未拼满全程**；② 参考图是占位人像 `inputs/ref_char_front.jpeg`，非用户正式定妆照；③ 1 小时/条不具备生产价值。
+- **目检（30 帧拼图）**：口型有张合变化（像在说话）；白色练功服/发型/红腰带全程一致，无明显漂移或崩坏；后段帧文件变小是趋于静态（闭嘴）压缩率高，非画面退化——拼图 30 帧均清晰正常。属定性目检，非盲测打分。
+- **CU 消耗**：101.34 → 97.03，本次探针共 **≈4.31 CU**（建站 + 18.1GB 权重下载 + 约 1 小时推理）。会话已 `h3ctl down` 释放，`Usage rate 0.00/hr` 无残留。
+- **结论**：longcat × L4 **能出片但不可生产**（1h/条、只首个滑窗）。8 步蒸馏相对 havatar 30 步（4h/条主动终止无产物）快约 4×且真出片，但绝对耗时仍不可接受。要完整 10s 口播 + 分钟级交付需 A100，本次未做。
 
 ## 🔴 实机实测结论（2026-12-04 晚）：havatar × L4 单条约 4 小时，L4 不可用
 
@@ -20,9 +33,9 @@
 2. **sage 未装静默零产物**：L4 VM 未装 `sageattention`（WanGP requirements 不含），硬传 `--attention sage` 只 print 一行警告，随后 `GenerationResult(success=True, generated_files=[])` 静默零产物——极难排查。引擎改为启动时 `find_spec("sageattention")` 探测，装了才用 sage，否则降级 sdpa（WanGP 默认）。
 3. **SSH 隧道 403 时的替代驱动路径**：`colab exec` + `colab upload/download` 可在隧道不可用时全程驱动引擎（本仓库 h3ctl 仍以隧道为主路径，此为应急手段，未改代码）。
 
-**未取得的数据**：因单条 4h 主动终止，**没有成片产出**，故口型同步/造型一致性目检、产物分辨率/帧率留 `—`，不编造。冷启动各环节耗时有日志支撑（见下）。LongCat 探针本次未跑（优先定位 havatar，且 L4 上同样面临 13B 级算力问题）。
+**未取得的数据**：因单条 4h 主动终止，**没有成片产出**，故口型同步/造型一致性目检、产物分辨率/帧率留 `—`，不编造。冷启动各环节耗时有日志支撑（见下）。LongCat 探针于当晚深夜另行实跑并出片，见文首 🟡 段落。
 
-**无 CU 条件的离线验证仍全绿**：`make vet/test/all`、mock 三路径、`--dry-run`、看板七格、`npx skills`。详见 CHANGELOG 0.3.5 / 0.3.6。
+**无 CU 条件的离线验证仍全绿**：`make vet/test/all`、mock 三路径、`--dry-run`、看板七格、`npx skills`。详见 CHANGELOG 0.3.5 / 0.3.6 / 0.3.7。
 
 ## 测试素材
 
@@ -43,43 +56,43 @@
 
 ## 实测数据（2026-12-04 晚）
 
-> 表内 `—` 表示未取得；CU/耗时以 `colab usage` 与 WanGP 事件日志为准。**单条 4h 主动终止，故无成片**。
+> 表内 `—` 表示未取得；CU/耗时以 `colab usage` 与引擎事件日志为准。两档案为**两次独立的会话**（不同时间、各自建站），CU 各记各的，不相加也不互除。
 
 | 项 | `havatar` × L4（主力） | `longcat` × L4（探针） |
 |---|---|---|
-| GPU | NVIDIA L4 24G（sm_89），推理时 100% / 8.8GB 显存 | 未实测 |
-| 模型/精度 | HunyuanVideo-Avatar，官方 `quanto_bf16_int8` 13.4GB | LongCat Avatar 1.6，INT8 + 双 LoRA（DMD/OPSD），KV Q4_RAM |
-| 关键参数 | `--profile 4`（实测非瓶颈）+ sdpa（sage 未装自动降级）+ video_prompt_type=KI / audio_prompt_type=A，129 帧 / 1280x720 | 8 步蒸馏 `guidance=1` `sample_solver=distill`，滑窗 93/overlap 13，KV Q4_RAM |
+| GPU | NVIDIA L4 24G（sm_89），推理时 100% / 8.8GB 显存 | NVIDIA L4 24G（sm_89），100% / 峰值 ~9.8GB 显存 |
+| 模型/精度 | HunyuanVideo-Avatar，官方 `quanto_bf16_int8` 13.4GB | LongCat Avatar 1.6，官方 int8_convrot + 双 LoRA（DMD/OPSD），KV Q4_RAM |
+| 关键参数 | `--profile 4`（实测非瓶颈）+ sdpa（sage 未装自动降级）+ vpt=KI / apt=A，129 帧 / 1280x720 | 8 步蒸馏 `guidance=1` `sample_solver=distill`，滑窗 93/overlap 13，KV Q4_RAM，1280x720 |
 | 输入 | 同参考图 + 同 10.13s 音频 | 同参考图 + 同 10.13s 音频 |
-| 建站（VM+环境） | 1m52s + 4m2s ≈ **5m54s** | — |
-| WanGP + INT8 权重下载 | ≈ **十余分钟**（13.4GB HF CDN） | — |
-| 首次模型加载 | ≈ **2 分钟**（"Model Loaded" 事件） | — |
-| 单条 denoise 耗时 | **3h55m38s**（30 步，实测事件日志，主动终止未跑完） | — |
-| CU 实际消耗（本轮全部） | **≈3.1 CU**（104.69→101.57，含建站/下载/两次推理） | — |
-| 输出分辨率 / 帧率 / 时长 | 1280x720 / 25fps / 目标 129 帧（约 5.2s）— 未出片 | — |
-| 产物路径 | 无（主动终止） | — |
-| 是否 OOM | 否（显存 8.8GB，远未触顶） | — |
-| 口型同步目检 | —（无成片） | — |
-| 造型一致性目检 | —（无成片） | — |
+| 建站（VM+环境） | 1m52s + 4m2s ≈ **5m54s** | 1m54s + 上传 2m13s + 服务 5m38s（load 超时失败，见文首） |
+| WanGP + INT8 权重下载 | ≈ 十余分钟（13.4GB HF CDN） | ≈ 1 分钟（18.1GB HF CDN，落盘 3.1→18.1GB） |
+| 首次模型加载 | ≈ 2 分钟（"Model Loaded" 事件） | ≈ 2 分钟（含 Triton 内核冷编译） |
+| 单条耗时 | **3h55m38s**（30 步，实测事件外推，主动终止未跑完） | **59m36s**（3576.1s，引擎实测 elapsed，出片） |
+| CU 实际消耗（各轮全部） | **≈3.1 CU**（104.69→101.57） | **≈4.31 CU**（101.34→97.03，含建站/下载/约1h推理） |
+| 输出分辨率 / 帧率 / 时长 | 1280x720 / 25fps / 目标 129 帧（约 5.2s）— 未出片 | **1408×656 / 25fps / 93 帧 / 3.72s**（首个滑窗）+ AAC |
+| 产物路径 | 无（主动终止） | `samples/avatar/longcat_l4_probe.mp4`（4.26MB，md5 `033fc15f…`） |
+| 是否 OOM | 否（显存 8.8GB，远未触顶） | 否（峰值 ~9.8GB，Q4_RAM 卸载生效） |
+| 口型同步目检 | —（无成片） | 有张合变化，像在说话（30 帧拼图定性） |
+| 造型一致性目检 | —（无成片） | 白衣/发型/红腰带全程一致，无明显漂移 |
 
 ### 冷启动分解（实测）
 
 | 阶段 | `havatar` | `longcat` |
 |---|---|---|
-| 建站（L4 分配） | 1m52s（19:52 供给恢复后一次成功） | — |
-| 环境/服务 + WanGP clone/requirements | 4m2s + 引导上传 14s | — |
-| INT8 权重 HF CDN 预取 | 十余分钟（13.4GB，落盘 2.5→10.3GB） | — |
-| 首次模型加载 | ≈2 分钟 | — |
-| 首条 denoise | 3h55m（主动终止，未出片） | — |
+| 建站（L4 分配） | 1m52s（19:52 供给恢复后一次成功） | 1m54s（一次成功） |
+| 环境/服务 + 引导上传 | 4m2s + 14s | 5m38s + 2m13s |
+| INT8 权重 HF CDN 预取 | 十余分钟（13.4GB，落盘 2.5→10.3GB） | ≈1 分钟（18.1GB，落盘 3.1→18.1GB） |
+| 首次模型加载 | ≈2 分钟 | ≈2 分钟（含 Triton 冷编译） |
+| 首条耗时 | 3h55m（主动终止，未出片） | 59m36s（出片，93 帧/3.72s） |
 
 ## A/B 目检结论
 
-> 无可比产物，目检结论无法得出——不编造。
+> 仅 `longcat` 有可比产物；`havatar` 无成片，两者**不构成严格 A/B**（不同模型、不同会话、时长机制不同），耗时只作分档案记录，不相除。
 
 - `havatar`：无成片（4h/条主动终止），口型/造型目检不适用。
-- `longcat`：本次未跑（优先定位 havatar 性能）。
-- **选择建议**：当前 L4（24G/sm_89）**不适合口播数字人**——HunyuanAvatar 13B 单条约 4 小时，不具备生产价值。若必须产物，需 A100（预计分钟级，CU 约 3×）或更小模型。本结论仅基于 havatar；longcat 是否在 L4 可行仍未验证（8 步蒸馏理论上可能快得多，可作为后续轻量探针）。
-- **数据性质**：3h55m38s 来自 WanGP 官方进度事件 `Denoising | 7m59s / 3h55m38s`（30 步，第 1 步实测约 8 分钟线性外推），非整条跑完的实测值——因成本主动终止，如实标注为「实测事件外推」。
+- `longcat`：出成片（`samples/avatar/longcat_l4_probe.mp4`）。30 帧拼图目检：口型有张合变化、像在说话；白衣练功服/发型/红腰带全程一致，无明显漂移或崩坏；后段帧文件变小是趋于静态闭嘴的压缩率变化，非画面退化。占位人像，非正式定妆照。
+- **选择建议**：当前 L4（24G/sm_89）**不适合口播数字人**——havatar 13B 单条约 4 小时（无产物），longcat 8 步蒸馏约 1 小时且只覆盖首个 93 帧滑窗。两者均不具备生产价值；要完整 10s 口播 + 分钟级交付需 A100（未测）。
+- **数据性质**：havatar 的 3h55m38s 来自 WanGP 进度事件 `Denoising | 7m59s / 3h55m38s`（30 步，第 1 步实测约 8 分钟线性外推），因成本主动终止，属「实测事件外推」；longcat 的 59m36s 是引擎 `result.json.elapsed_s` 实测值（整条跑完出片）。
 
 ## 踩坑清单
 
@@ -93,6 +106,10 @@
 - **【真机】sage 未装 → 静默零产物**：L4 VM 默认无 `sageattention`（WanGP requirements 不含），硬传 `--attention sage` 仅 print 一行 "not installed"，随后 `GenerationResult(success=True, generated_files=[])` —— 任务"成功"却零产物，极难排查。引擎已改为 `importlib.util.find_spec("sageattention")` 探测，装了才用，否则降级 sdpa。若要启用 sage 需 `pip install sageattention==1.0.6`（WanGP 官方指引）。
 - **【真机】SSH 隧道 403 的绕行**：`colab ssh --proxy-mode` 被 runtime-proxy token 拒绝（HTTP 403）时，`h3ctl` 的隧道路径不可用；应急可用 `colab exec`（kernel 内 HTTP 调 h3api）+ `colab upload/download` 全程驱动引擎。此为本仓库之外的环境侧问题，h3ctl 主路径仍为 SSH 隧道。
 - **【真机】13B 在 L4 是 4h 级**：denoise 进度事件 `Denoising | 7m59s / 3h55m38s`（30 步 @1280x720/129帧，INT8）；去掉 `--profile 4` 完整装载仍是 3h55m。GPU 100% / 8.8GB 非卡死，是算力硬约束。L4 不适合 Havavatar 生产。
+- **【真机】avatar 只需 WanGP，不需 ComfyUI；但 h3api 的 phase gate 误伤**：`avatar_engine.py` 只用 WanGP `shared.api`，产物落 `H3_CUI_OUTPUT` 目录纯为复用 `/result`+`/files` 契约。但 `h3ctl load` 会重启 ComfyUI，而 h3api 的 `phase=ready` 要求 ComfyUI `/system_stats` 可达 —— ComfyUI 起不来则 load 卡在 pollReady 15 分钟超时失败。隧道 403 时更直接：用 `colab exec` 在 kernel 内 `subprocess.Popen(start_new_session=True)` 直拉 `avatar_engine.py`，完全绕开 h3api/ComfyUI/隧道。Popen 偶发被 SIGTERM(143)，用重试循环直到拿到 "LAUNCHED" 输出即可；exec 里执行 `/usr/bin/python3`（WanGP 所在解释器）。
+- **【真机】comfy-kitchen 版本冲突（仅当你想修 ComfyUI 时）**：WanGP 安装把 `comfy-kitchen` 从 requirements 要求的 `0.2.42` 降到 `0.2.35`，缺 `comfy_kitchen.int8_decode` 模块，ComfyUI 启动即 `ModuleNotFoundError`。`pip install comfy-kitchen==0.2.42` 可修，但 avatar 直驱路径根本不需要 ComfyUI，无需处理。
+- **【真机】longcat 滑窗只产首个窗口**：10.13s 音频输入，成片仅 93 帧/3.72s（= 滑窗 93 帧，未拼满全程）。引擎 pct 按窗口重置（每段窗口独立 inference→decoding），约 3 段窗口；本次拿到的产物是首个窗口。要完整时长需在 WanGP 侧确认滑窗拼接策略，非引擎 bug，如实标注。
+- **【真机】longcat 出片但 1h/条**：8 步蒸馏相对 havatar 30 步快约 4×且真出片（59m36s vs 主动终止无产物），GPU 100% / 峰值 ~9.8GB（KV Q4_RAM 卸载生效），但绝对耗时仍不可生产。
 
 ## Credits / 许可证核对
 

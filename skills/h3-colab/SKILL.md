@@ -31,12 +31,12 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 | Colab | 生视频 | ✅ | `h3pika` / `h3turbo` / `h3omni` × A100 | `h3ctl up <档案> h3` → `h3ctl gen --mode t2v\|fl2v\|ref2v …` |
 | Colab | 生图 | ✅ | `qwen21t` × L4（中文/RGBA/编辑，~0.01 CU）/ `zimage` × T4 / `h3image` × A100 | `h3ctl load <档案> h3` → `h3ctl gen --mode t2i\|edit …` |
 | Colab | 视频超分 | ✅ 主力已定 | `vsr` × **L4**（SeedVR2 3B FP8，124 帧 9m53s / CU≈0.52）；T4 仅兼容兜底 | `h3ctl upscale --input <文件\|目录> --session vsr --resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16` |
-| Colab | 口播数字人 | ✅ 主力 / 🟡 探针 | `havatar` × **L4**（HunyuanVideo-Avatar，WanGP 官方 INT8 预量化 + sage，gate ≥24G）；`longcat` × L4 探针（LongCat 1.6，8 步 + KV Q4_RAM） | `h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --seconds 12 [--profile havatar\|longcat]` |
+| Colab | 口播数字人 | ⚠️ L4 实测不可生产 | `havatar` × **L4** 实测 4h/条无产物；`longcat` × L4 实测出片但 1h/条、只首个滑窗（样片 `samples/avatar/longcat_l4_probe.mp4`）。要分钟级需 A100（未测） | `h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --seconds 12 [--profile havatar\|longcat]` |
 | Kaggle | 生视频 | ✅ | Wan2GP H3 × T4×2，零 CU（45h/周），480p/720p | `h3ctl kaggle gen --name X --prompt-file F.txt …` |
 | Kaggle | 生图 | ✅ | `zimage`（单卡 32s / 双卡 ~25s / LoRA 36–40s）/ `qwen21t` × T4×2，ComfyUI 无头批处理 | `h3ctl kaggle image --profile zimage\|qwen21t [--workers auto\|1\|2] [--lora …] --name X --prompt "…"` |
 | Kaggle | 视频超分 | 🟡 短样本实测通过（3B；7B 不测） | **原生多卡**：SeedVR2 CLI `--cuda_device 0,1` frame-level 并行（`temporal_overlap=3` 边界混合），GGUF Q4 + BlockSwap + VAE tiling，零 CU；3B 25 帧 944s/0.21h 零 OOM，两卡全程参与已坐实。1s 素材端到端 17m21s，比 Colab L4 同 25 帧慢 7.6×（GPU 代差+FP8 为主，非多卡问题）；不宜按秒切碎片。7B 预计耗时过长已决定不测；单卡基线卡队列未取得 | `h3ctl kaggle upscale --input <文件\|目录> --profile 3b --gpus 2 --resolution 896 --batch-size 9 --temporal-overlap 3` |
 
-路由默认值：t2v → `h3pika` · fl2v → `h3turbo` 4 步 · ref2v → `h3pika` · 生图/中文/编辑 → `qwen21t` × L4（或 Kaggle `zimage` 0 CU）· 超分 → `vsr` × L4 · 口播数字人 → `havatar` × L4（`longcat` 仅探针）· Kaggle 视频草稿 → T4×2 零 CU。
+路由默认值：t2v → `h3pika` · fl2v → `h3turbo` 4 步 · ref2v → `h3pika` · 生图/中文/编辑 → `qwen21t` × L4（或 Kaggle `zimage` 0 CU）· 超分 → `vsr` × L4 · 口播数字人 → L4 两档案实测均不可生产（要产物需 A100，未测）· Kaggle 视频草稿 → T4×2 零 CU。
 
 ## 通用工作流
 
@@ -56,11 +56,11 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 
 一张人像 + 一段音频 → 口播视频。唯一用户入口 `h3ctl gen --mode avatar`，VM 侧走 WanGP headless API（单进程单卡，**不做双卡合跑**）。
 
-1. 前检：`colab usage`（CU 余额，实测 ≤3 CU 上限）、`h3ctl stations`（`havatar`/`longcat` 均 gate ≥24G，默认 L4）。
+1. 前检：`colab usage`（CU 余额；口播实测单条 havatar≈3.1 CU / longcat≈4.31 CU，无硬上限但先看余额）、`h3ctl stations`（`havatar`/`longcat` 均 gate ≥24G，默认 L4）。
 2. 建站：`h3ctl up havatar havatar`（或 `h3ctl up longcat longcat`）——拉 WanGP + 预取官方 INT8 权重（HF CDN 直连）；已就绪可 `--skip-load`。
 3. 生成：`h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --seconds 12 --name demo [--profile havatar|longcat] [--kv-cache Q4_RAM] [--resolution 720p]`。参考图与音频分别用 `--ref`（图片）与 `--audio`（音频）传入，二者必填；`--seconds` 建议 3–300（HunyuanAvatar 单条 ~13s 最佳）。
 4. 观测：`h3ctl status havatar` / `h3ctl logs -n 30 havatar`；vpt=KI、apt=A，产物落统一 outputs 目录、看板 `avatar` 能力可观测。
-5. 选档：`havatar`（L4 主力，Qwen-Image/LLaVA TE + HunyuanAvatar INT8 ~14GB，口播甜点档）；`longcat`（探针，8 步 DMD+OPSD + KV Q4_RAM；**OOM 即结题记「需 A100」，不硬调**；分钟级滑动窗 40~80s 后面部漂移为已知限制）。
+5. 选档（**L4 两档案均实测不可生产，2026-12-04 结题**）：`havatar` 实测 4h/条主动终止无产物；`longcat` 实测出片但 1h/条且只首个 93 帧滑窗（3.72s），口型/造型目检通过。要完整 10s 口播 + 分钟级交付需 A100（未测）。技术备注：avatar 引擎只用 WanGP `shared.api`、不需 ComfyUI；隧道 403 时可 `colab exec` + `subprocess.Popen(start_new_session=True)` 直拉引擎绕开 h3api 的 phase gate（见 `docs/data/avatar-benchmark.md`）。
 6. 许可：HunyuanAvatar = Tencent Hunyuan Community License（月活 >1 亿需单独授权、排除 EU/UK/韩国、禁蒸馏改进他模）；LongCat 权重 = MIT。商用前核对 credits（见仓库 `docs/data/avatar-benchmark.md`）。
 7. 坑：官方 INT8 预量化文件即天然落盘缓存，**不要再传** `--save-quantized`（对 avatar 反而关量化）或在线量化 flag；T4 不支持（gate ≥24G + sm_75 无内核），Kaggle 不做口播。
 

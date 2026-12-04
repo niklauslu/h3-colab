@@ -26,8 +26,8 @@ var Stations = []Station{
 	{"zimage", "T4", 14, "image", "生图便宜档·Z-Image-Turbo 6B(8步, 官方16GB可跑)", "~21GB", "待测"},
 	{"qwen21t", "L4", 14, "image", "生图编辑档·Qwen2.1-Turbo 20B int8(8步+编辑)", "~30GB", "待测"},
 	{"vsr", "L4", 14, "vsr", "视频超分·SeedVR2 3B 单步DiT(L4主力 9m53s/T4兜底)", "DiT+VAE ~4.5GB", "L4 ~0.52 CU"},
-	{"havatar", "L4", 24, "avatar", "口播·HunyuanAvatar INT8+sage(L4最低门槛)", "INT8 权重 ~14GB + TE/VAE", "未实测(L4供给)"},
-	{"longcat", "L4", 24, "avatar", "口播探针·LongCat Avatar1.6 INT8+KV Q4_RAM", "INT8 ~14GB + 双LoRA", "探针(未实测)"},
+	{"havatar", "L4", 24, "avatar", "口播·HunyuanAvatar INT8+sage(L4最低门槛)", "INT8 权重 ~14GB + TE/VAE", "实测4h/条·L4不可用"},
+	{"longcat", "L4", 24, "avatar", "口播探针·LongCat Avatar1.6 INT8+KV Q4_RAM", "INT8 ~14GB + 双LoRA", "实测出片1h/条·不可生产"},
 }
 
 func Find(profile string) (Station, bool) {
