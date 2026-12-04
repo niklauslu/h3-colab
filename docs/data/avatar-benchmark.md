@@ -4,14 +4,15 @@
 > 用户入口：`h3ctl gen --mode avatar`；本文件只记数据与许可结论，不记命令用法（用法见 `h3-colab` skill 的「口播数字人专项」）。
 > 数据纪律：**同输入、同帧、同参数才可比**；跨平台只作量级参考；不同输入的结论不可相除。CU 口径来自 `colab usage` 前后读数（余额差），非时长估算。
 
-## 🟡 Kaggle `infinitetalk` I2V（0 CU）：离线实现完成，待真机验证
+## 🟡 Kaggle `infinitetalk` I2V（0 CU）：离线实现完成，真机已推送待队列
 
 **用户任务（2026-12-05）新增的零 CU 口播线**——Colab 三路径均不可生产后，转 Kaggle InfiniteTalk：
 
 - **接入**：WanGP 主线 `shared.api` headless（模型 `infinitetalk`，I2V 单说话人 480p 14B），官方 INT8 预量化权重 + lightx2v 4 步蒸馏 LoRA；媒体键 `image_refs`（首帧）+ `audio_guide`（音频）、`video_prompt_type=KI` / `audio_prompt_type=A`、滑窗 81/overlap 9、4n+1@25fps、上限 ~40s（1000 帧）。源码级事实来自 WanGP `defaults/infinitetalk.json` 与 `shared/deepy/settings/gen_video_with_speech/Infinitalk.json`（2026-12-05 核实，不重新调研）。
 - **实现**：`runtime/kaggle/engine/run_infinitetalk.py`（批处理引擎，复用 `BATCH_RESULT` 逐条外推契约）+ notebook `step1_infinitetalk.py`（装依赖/预取权重）/ `step2_infinitetalk.py`（注入 jobs/refs/audio + 跑批）；入口 `h3ctl kaggle avatar`（`kaggle_avatar.go`），支持单条与 `--jobs` 批量、音频/参考图 base64 内联（notebook 1MB 上限内）。
 - **离线验证全绿**：py_compile、`make vet/test/build`、单条/批量 `--dry-run`（notebook 558KB/604KB，远低于 1MB）、notebook 内容完整性（引擎/JOBS/音频 b64/refs b64/外推 Dataset 均在）、DRY 帧数对齐（4n+1、40s→997 帧封顶）。
-- **待真机**：成本 0 CU（45h/周配额），首次下载 INT8 权重 ~14GB；拟人化猫脸（`inputs/lightning_cat.jpg`）口型效果是核心验证项——猫脸非真人训练分布，可能口型弱/崩坏，**不设预期、如实记录**。真机数据（冷启动/单条耗时/GPU 配额/目检）待跑通后补。
+- **真机状态（2026-12-05 01:52）**：已推送闪电猫图 + 同 10.13s 音频 + 10s + 480p 探路 kernel（slug `ita-cat-probe2-1205-0117`），**长期卡 `QUEUED` 无日志、GPU 配额 8.31h 未动**（排队不计费）。首个 kernel `ita-ita-cat-probe-1205-0025` 排 52min 无产物已删除重推，新 kernel 又排 35min 仍 QUEUED——凌晨时段 T4 供给紧张，平台排队非代码问题。后台任务持续轮询，进入终态后自动拉产物。真机数据（冷启动/单条耗时/GPU 配额/目检）待跑通后补。
+- **验证项**：成本 0 CU（45h/周配额），首次下载 INT8 权重 ~14GB；拟人化猫脸（`inputs/lightning_cat.jpg`）口型效果是核心验证项——猫脸非真人训练分布，可能口型弱/崩坏，**不设预期、如实记录**。
 - **双卡**：当前按单卡（WanGP 主线单进程单卡）；官方 torchrun+FSDP/Ulysses 双卡合跑一条是可选后续项，sm_75 未验证，失败即记录停。
 
 ## 🔴 实机实测结论（2026-12-05 凌晨）：longcat × T4 模型加载阶段即 AssertionError，不可行
