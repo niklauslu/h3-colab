@@ -9,6 +9,11 @@
 
 ## [0.3.4] - 2026-12-03
 
+### 超分方案清理：移除本机 M4 / FlashVSR MLX 线，统一推荐 Colab L4
+
+- 按用户决定移除「本机 M4 × FlashVSR MLX 冒烟」——不属于本项目。涉及 `docs/TODO.md`（删阶段 1、核心候选与依赖调整）、`docs/research/video-super-resolution.md`（删路线 A / Phase 1 / 本机收敛形态与 MLX 资料链接，路线重编号）、`docs/README.md`。
+- 统一口径「**所有超分推荐使用 Colab L4**」：T4 实测 124 帧 2h24min vs L4 同片 9m53s（慢约 14.7×），效率过慢仅作兼容兜底 / 零 CU 备用。同步 `docs/CAPABILITIES.md`、`docs/data/vsr-benchmark.md`、`skills/h3-colab/SKILL.md`。
+
 ### Kaggle 视频超分改为 SeedVR2 原生多卡（frame-level 并行）
 
 - `h3ctl kaggle upscale` 从“3B 占 GPU0 / 7B 占 GPU1 两条独立任务”改为**单任务单进程 `--cuda_device 0,1`**：SeedVR2 CLI 原生 frame-level 并行，两张 T4 各加载完整模型副本独立跑四阶段，边界用 `temporal_overlap`（默认 3 帧）混合；多条视频串行。

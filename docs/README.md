@@ -18,7 +18,7 @@
 - `data/vsr-benchmark.md` — 视频超分实测：样片、参数、耗时/显存/CU 与画质结论
 
 ## research/ — 预研与方案设计
-- `research/video-super-resolution.md` — **视频超分（VSR）技术调研与落地方案**（FlashVSR v1.1 MLX 本机线 / SeedVR2 Colab L4 线 / Kaggle T4 约束与分阶段路线图）
+- `research/video-super-resolution.md` — **视频超分（VSR）技术调研与落地方案**（SeedVR2 Colab L4 双档为正式方案 / Kaggle T4 约束与零 CU 备用线 / FlashVSR 已判定不测；**所有超分推荐 Colab L4**）
 - `research/kaggle-image.md` — **Kaggle 生图线技术方案**（Go `h3ctl kaggle image` + ComfyUI 无头批处理，覆盖 `zimage` / `qwen21t` 与 Web Dashboard）
 
 ## prototypes/ & assets/ — 原型与图片素材

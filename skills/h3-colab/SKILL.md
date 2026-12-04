@@ -71,7 +71,7 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 | A100 | 40GB | `--machine A100` | 更快但 CU 更贵；未实测超分 |
 | T4 | 15GB | `--machine T4 --tiled --blocks 16 --batch-size 5 --tile-size 512 --chunk-size 25 --model seedvr2_ema_3b-Q4_K_M.gguf --resolution 896` | 仅兼容验证：124 帧 2× 耗时 8637s（≈2h24min），只作兜底 |
 
-**选档规则**：批量/时效优先 → 3B；人脸特写/毛发织物/成片交付 → 7B。两档同为 L4、同分辨率、同 batch/tiling，仅模型与 blocks 不同。
+**选档规则**：**所有超分推荐使用 Colab L4**（T4 实测 124 帧 2h24min vs L4 同片 9m53s，慢约 14.7×，仅兜底；本机 M4 / MLX、FlashVSR 均不属本项目）。确定用 L4 后：批量/时效优先 → 3B；人脸特写/毛发织物/成片交付 → 7B。两档同为 L4、同分辨率、同 batch/tiling，仅模型与 blocks 不同。
 
 **Kaggle 原生多卡（零 CU，3B 已实测）**：不再是“3B 占 GPU0、7B 占 GPU1 两条独立任务”，而是**单任务单进程** `h3ctl kaggle upscale --input X.mp4 --profile 3b --gpus 2`：SeedVR2 CLI `--cuda_device 0,1` 做 frame-level 并行（视频按帧分段、每卡完整模型副本独立跑 encode→upscale→decode、CLI 在边界用 `--temporal-overlap 3` 混合）。多条视频串行；`--gpus 1` 可退化单卡做基线。
 

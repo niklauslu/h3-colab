@@ -33,15 +33,14 @@
 
 > 详细调研与技术方案见：[`research/video-super-resolution.md`](research/video-super-resolution.md)  
 > 目标：低清快速出片（Kaggle 480p / Colab 384×704）→ 选定终版镜头 → 超分 2×~3× 到 1080p/2K，省算力同时把 Kaggle/草稿档拉到正式交付画质。  
-> 核心候选：**FlashVSR v1.1**（CVPR 2026，1-step 流式，快，有本机 Apple Silicon **MLX** 移植）+ **SeedVR2 3B/7B**（ICLR 2026，1-step DiT，画质天花板，Colab **L4 24GB** 跑 FP8/INT8 最稳）。
+> 核心方案：**SeedVR2 3B/7B**（ICLR 2026，1-step DiT，画质天花板，Colab **L4 22GB** 跑 FP8 最稳）。FlashVSR 已判定不测（画质不如 SeedVR2、T4 `sm_75` 加速失效）；本机 M4/MLX 线不属于本项目。
 
 | # | 阶段 | 内容 | 依赖 |
 |---|---|---|---|
 | 0 | `[x]` 基准样片与验收表 | `test.mov` 转 H.264 完成，124 帧全片跑通并校验产物（见 `data/vsr-benchmark.md`）；仍缺 480p 人脸对白与 480p 复杂运动两条代表片 | 无 |
-| 1 | `[ ]` 本机 M4 × FlashVSR MLX 冒烟 | 本机 M4 32GB 跑通 MLX 移植，实测速度；本轮优先云端故暂缓 | 0 |
-| 2 | `[x]` Colab SeedVR2 标杆评测 | **四组实测完成并定案**：T4 全片 2h24min / L4 短样本 2m17s / **L4 3B 全片 9m53s（实验 A，124 帧同输入，≈14.7×）** / **L4 7B 全片 11m30s（实验 D，CU≈0.46，画质更优）**，均 2× + 音轨回混。已建立对比契约；**实验 B/C 于 12-03 取消**（L4 已达标，无需拆 GPU 单项差/画质盲测）。见 `data/vsr-benchmark.md` | 0 |
-| 3 | `[x]` 选型收敛与 `h3ctl` 集成 | **已落地并端到端验证，方案定案**：`vsr` 档案 + 机型 gate + `h3ctl upscale`（建站/加载/上传/提交/轮询/下载/音轨回混）+ `h3-colab` skill 超分专项；**L4 × SeedVR2 双档定案**：3B FP8 吞吐主力（`--tiled --blocks 16`）、7B FP8 画质优选（`--blocks 32` + 混合精度权重名） | 1/2 |
-| 4 | `[~]` Kaggle T4×2 原生多卡评估（零 CU） | **短样本已实测（实验 E）**：3B GGUF Q4、`--gpus 2`、25 帧，引擎 944s / 端到端 17m21s / GPU≈0.21h，1536×896/25帧/AAC，两 worker frame-level 并行 + overlap=3 边界混合、两卡全程参与坐实，零 OOM；样片入 `samples/vsr/`。1s 素材端到端 17m21s，比 Colab L4 同 25 帧慢 7.6×（GPU 代差+FP8 为主，非多卡），不宜按秒碎片跑。**7B GGUF Q4 已决定不测**（12-03，耗时过长）；124 帧全片、`--gpus 1` 单卡基线仍待做（三次卡 QUEUED 已清理，暂无加速比结论）。数据见 `data/vsr-benchmark.md`。主力仍走 Colab L4 | 3 |
+| 1 | `[x]` Colab SeedVR2 标杆评测 | **四组实测完成并定案**：T4 全片 2h24min / L4 短样本 2m17s / **L4 3B 全片 9m53s（实验 A，124 帧同输入，≈14.7×）** / **L4 7B 全片 11m30s（实验 D，CU≈0.46，画质更优）**，均 2× + 音轨回混。已建立对比契约；**实验 B/C 于 12-03 取消**（L4 已达标，无需拆 GPU 单项差/画质盲测）。见 `data/vsr-benchmark.md` | 0 |
+| 2 | `[x]` 选型收敛与 `h3ctl` 集成 | **已落地并端到端验证，方案定案**：`vsr` 档案 + 机型 gate + `h3ctl upscale`（建站/加载/上传/提交/轮询/下载/音轨回混）+ `h3-colab` skill 超分专项；**L4 × SeedVR2 双档定案**：3B FP8 吞吐主力（`--tiled --blocks 16`）、7B FP8 画质优选（`--blocks 32` + 混合精度权重名）。**所有超分推荐使用 Colab L4**：T4 实测 124 帧 2h24min（L4 同片 9m53s，慢约 14.7×），效率过慢仅作兜底 | 1 |
+| 3 | `[~]` Kaggle T4×2 原生多卡评估（零 CU） | **短样本已实测（实验 E）**：3B GGUF Q4、`--gpus 2`、25 帧，引擎 944s / 端到端 17m21s / GPU≈0.21h，1536×896/25帧/AAC，两 worker frame-level 并行 + overlap=3 边界混合、两卡全程参与坐实，零 OOM；样片入 `samples/vsr/`。1s 素材端到端 17m21s，比 Colab L4 同 25 帧慢 7.6×（GPU 代差+FP8 为主，非多卡），不宜按秒碎片跑。**7B GGUF Q4 已决定不测**（12-03，耗时过长）；124 帧全片、`--gpus 1` 单卡基线仍待做（三次卡 QUEUED 已清理，暂无加速比结论）。数据见 `data/vsr-benchmark.md`。主力仍走 Colab L4 | 2 |
 
 ---
 

@@ -1,7 +1,7 @@
 # 视频超分（VSR）技术调研与落地方案
 
 > 立项日期：2026-12-01 · 状态：**已收敛定案（2026-12-03）——Colab L4 × SeedVR2 3B FP8 定为视频超分主力方案**（124 帧全片 9m53s / CU≈0.52 / 帧数无损）；T4 仅兼容兜底。  
-> 适用范围：`h3-colab` 短剧视频生产管线（Kaggle T4×2 / Colab L4·A100 / 本机 Apple M4 32GB）  
+> 适用范围：`h3-colab` 短剧视频生产管线（Colab L4·A100 / Kaggle T4×2）。**本机 Apple M4 / MLX 线不属于本项目，已移除**；T4 实测效率过慢仅作兼容兜底，**所有超分推荐使用 Colab L4**。  
 > 实测数据见 [`../data/vsr-benchmark.md`](../data/vsr-benchmark.md)（T4 8637s / L4 全片 589s / 同输入 14.7×，含对比契约与选型结论）。
 
 ---
@@ -43,30 +43,20 @@ AI 生成视频超分与传统老片修复的核心区别在于：**不能引入
 | 模型 | 梯队 / 定位 | 核心架构 | 速度 & 显存特性 | 开源生态与权重 | 对 H3 短剧适配结论 |
 |---|---|---|---|---|---|
 | **SeedVR2**（ByteDance, ICLR 2026） | **第一梯队 · 画质天花板** | 3B / 7B 单步 DiT 修复+超分，支持任意分辨率 | 较重；原生 FP16 需 24GB+，但提供 **FP8 / INT8 / GGUF Q4_K_M + BlockSwap + VAE Tiling**，可压到 8–16GB VRAM | [IceClear/SeedVR2](https://github.com/IceClear/SeedVR2) · [ComfyUI 官方教程](https://docs.comfy.org/tutorials/utility/seedvr2) · [numz/ComfyUI-SeedVR2_VideoUpscaler](https://github.com/numz/ComfyUI-SeedVR2_VideoUpscaler) · [HF: numz/SeedVR2_comfyUI](https://huggingface.co/numz/SeedVR2_comfyUI) | **精修主力**：写实纹理、人脸皮肤与发丝自然度最好，时间一致性极强 |
-| **FlashVSR v1.1**（OpenImagingLab, CVPR 2026） | **第一梯队 · 速度与流式之王** | 1-step 流式扩散 + Block-Sparse Attention + Tiny Conditional Decoder，支持 2× / 4× | 极快；单卡 A100 在 `768×1408` 上约 **17 FPS**（快约 10×+）；带 tiling 后 8GB 起步、16GB+ 流畅 | [OpenImagingLab/FlashVSR](https://github.com/OpenImagingLab/FlashVSR) · [HF: JunhaoZhuang/FlashVSR-v1.1](https://huggingface.co/JunhaoZhuang/FlashVSR-v1.1) · [FlashVSR-Pro](https://github.com/LujiaJin/FlashVSR-Pro) · [ComfyUI-FlashVSR](https://github.com/1038lab/ComfyUI-FlashVSR) · [Flashvsr-Plus-T8](https://github.com/T8mars/Comfyui-Flashvsr-Plus-T8/blob/main/README_EN.md) · **MLX 移植**: [mlx-community/FlashVSR-v1.1-bf16](https://huggingface.co/mlx-community/FlashVSR-v1.1-bf16) / [mlx-flashvsr-swift](https://github.com/xocialize/mlx-flashvsr-swift) | **量产主力**：速度快、显存低，且具备**本机 Apple Silicon MLX 原生运行**可能；注意官方说明偏向写实实拍而非 2D 动漫 |
+| **FlashVSR v1.1**（OpenImagingLab, CVPR 2026） | 第一梯队 · 速度与流式之王 | 1-step 流式扩散 + Block-Sparse Attention + Tiny Conditional Decoder，支持 2× / 4× | 极快；单卡 A100 在 `768×1408` 上约 **17 FPS**（快约 10×+）；带 tiling 后 8GB 起步、16GB+ 流畅 | [OpenImagingLab/FlashVSR](https://github.com/OpenImagingLab/FlashVSR) · [HF: JunhaoZhuang/FlashVSR-v1.1](https://huggingface.co/JunhaoZhuang/FlashVSR-v1.1) · [FlashVSR-Pro](https://github.com/LujiaJin/FlashVSR-Pro) · [ComfyUI-FlashVSR](https://github.com/1038lab/ComfyUI-FlashVSR) | **已判定不测**：画质不如 SeedVR2，核心加速需 `sm_80+`（T4 `sm_75` 失效）；本机 MLX 线不属于本项目 |
 | **STAR** | 第二梯队 · Prompt 引导生成式超分 | 多步扩散，允许用文本 prompt 指导重绘细节 | 慢、显存高 | [STARVSRNode](https://comfy.icu/node/STARVSRNode) | **仅作极端糊片备选**：容易轻微改脸/漂移，不适合角色一致性敏感的短剧批量处理 |
 | **Real-ESRGAN / SPAN** | 传统基线 · 逐帧 GAN | 轻量 CNN/GAN，无时序模块 | 极轻极快，任何 GPU/CPU 可跑 | 成熟通用 | **不建议作写实短剧主力**：逐帧处理易闪烁，只作 2D/UI 或极速兜底 |
 | **Vivid-VR / UltraVSR / RelayVSR** | 学术新秀（2025–2026） | 各自探索 DiT 蒸馏 / 大小模型协同 | 社区实测暂未在速度或画质上超越 FlashVSR / SeedVR2 | 工程生态较弱（见 [Reddit 对比](https://www.reddit.com/r/StableDiffusion/comments/1xozwa8/relayvsr_video_superresolution)） | **暂不纳入首轮工程实现**，持续观望即可 |
 
 ---
 
-## 三、面向 `h3-colab` 三套算力的落地方案评估
+## 三、面向 `h3-colab` 云端算力的落地方案评估
 
-结合当前已有的硬件与基础设施，三条候选运行路线按性价比排序如下：
+> 本机 M4 / MLX 路线已移除（不属于本项目）；T4 实测效率过慢仅作兼容兜底。**所有超分推荐使用 Colab L4**。
 
-### 路线 A（首选冒烟）：本机 Apple M4 32GB + FlashVSR v1.1（MLX 原生）
+两条云端候选运行路线按性价比排序如下：
 
-- **定位**：**零 CU、零上传下载、本地离线批量超分主力**。
-- **硬件条件**：本机为 Apple M4 + 32GB 统一内存；FlashVSR v1.1 已有社区维护的 MLX 权重与 Swift 推理库（`mlx-community/FlashVSR-v1.1-bf16` + `xocialize/mlx-flashvsr-swift`，内含 Metal block-sparse attention）。
-- **核心优势**：
-  - 完全脱离 Colab CU 消耗与 Kaggle 黑盒等待；
-  - 接在 `h3ctl kaggle output` 或 `h3ctl gen` 下载产物之后，本地即可一键批量超分。
-- **待实测风险**：
-  1. M4（非 Max/Ultra）上的实际吞吐（预计低于 A100 很多，需实测 5s/12s 480p 镜头是几分钟还是几十分钟）；
-  2. `mlx-flashvsr-swift` 输入尺寸要求（×4 bicubic LQ 尺寸需 128 对齐），针对 `480×832 → 1080×1920` 需要明确前/后缩放策略（如 2× 还是 4× 再 Lanczos 下采样到 1080p）；
-  3. 对 H3 AI 生成人脸（而非实拍相机素材）是否存在过度锐化、皮肤质感怪异或微表情漂移。
-
-### 路线 B（画质标杆）：Colab L4 (24GB) + SeedVR2 3B/7B（ComfyUI 新档案）
+### 路线 A（画质标杆 · 正式主力）：Colab L4 (24GB) + SeedVR2 3B/7B（ComfyUI 新档案）
 
 - **定位**：**画质天花板精修线 / 复用 `h3ctl` 三层架构的标准云端超分站**。
 - **硬件匹配**：
@@ -79,7 +69,7 @@ AI 生成视频超分与传统老片修复的核心区别在于：**不能引入
 - **待实测项**：
   1. L4 上 3B INT8/FP8 vs 7B FP8 处理 5s（~120 帧）和 12s（~290 帧）480p→1080p 的精确秒数、显存峰值与 CU 账单；
   2. `batch_size` 取值（社区提示最低 5 帧，越大时序越稳但越吃显存）对 12s 长镜头段间衔接（temporal seam）的影响；
-  3. 同步在 L4 上顺手测一次 **FlashVSR v1.1**，比较 L4 上 SeedVR2 vs FlashVSR 的速度与画质差。
+  3. ~~同步在 L4 上顺手测一次 FlashVSR v1.1~~ —— 已判定不测（画质不如 SeedVR2、T4 加速失效）。
 
 ### 路线 C（延后评估）：Kaggle T4×2（免费 45h/周）
 
@@ -88,7 +78,7 @@ AI 生成视频超分与传统老片修复的核心区别在于：**不能引入
   - T4 是 Turing `sm_75`（15GB×2），**无原生 BF16 / FP8 Tensor Core**；
   - **FlashVSR 风险**：其核心加速依赖 `mit-han-lab` 的 CUDA `Block-Sparse-Attention`，通常面向 Ampere+（`sm_80+`），在 T4 上可能编译失败或回退到稠密注意力导致失去速度优势；
   - **SeedVR2 风险**：在 T4 上只能走 FP16 或 GGUF Q4_K_M + BlockSwap + VAE Tiling，受限于显存与带宽，吞吐可能明显慢于 L4，且占用的也是每周 45h 宝贵的视频生成配额。
-- **策略**：**先跑通路线 A（本地 M4）和路线 B（Colab L4）**。如果路线 A 或 B 已经把成本压到极低（例如本地免费且够快，或 L4 单条 < 0.02 CU），就不必硬啃 T4 兼容性；只有当大批量（如整部剧 100+ 镜头）既不想占本机又不想花 CU 时，再立项攻克 Kaggle T4 线。
+- **策略（已收敛）**：**所有超分推荐使用 Colab L4**（路线 A）。T4 实测 124 帧全片 8637s（≈2h24min）vs L4 同片 589s（9m53s），慢约 14.7×，效率过慢，仅作兼容兜底 / 零 CU 备用产能。Kaggle 侧只跑 3B GGUF Q4 原生多卡，不做按秒碎片化，7B 不测。
 
 ---
 
@@ -122,20 +112,22 @@ AI 生成视频超分与传统老片修复的核心区别在于：**不能引入
 | 阶段 | 名称 | 具体工作 | 产出物 / 验收标准 | 依赖 |
 |---|---|---|---|---|
 | **Phase 0** | 基准测试集与验收表 | 从仓库现有 `samples/` 及近期 EP02 成片选 3 条代表样片：<br>1) **480p 人脸近景/对白**（测五官保真+口型+音画同步）<br>2) **480p 复杂场景/大幅运动**（测时间闪烁+背景纹理）<br>3) **768p HD 档**（如 `samples/ref2v/`，测 HD→2K 边际收益） | 固定输入清单 + 6 维评分表（人脸保真 / 纹理自然度 / 时序稳定 / 色彩一致 / 单条耗时 / 单条成本） | 无 |
-| **Phase 1** | 本机 M4 × FlashVSR v1.1 (MLX) 冒烟 | 搭建 `mlx-flashvsr-swift`（或 Python/MLX 封装）+ 拉取 `mlx-community/FlashVSR-v1.1-bf16`；跑完 3 条基准样片，测 2×/4× 速度、内存峰值、画质与回混音轨 | 实测数据入 `docs/data/vsr-benchmark.md`；给出「本地线是否够快够好」结论 | Phase 0 |
-| **Phase 2** | Colab L4 × SeedVR2 3B/7B 标杆评测 | 在 Colab L4 临时跑通 ComfyUI + `numz/ComfyUI-SeedVR2_VideoUpscaler`（或 `Comfy-Org` 原生节点 / `inference_cli.py`），对比 **3B INT8/FP8 vs 7B FP8**，并顺测 **FlashVSR v1.1 @ L4**；同帧拼图盲测 | 同批 3 条样片的横向对比图 + L4 耗时/CU 账单；锁定主力模型与量化档 | Phase 0（可与 Phase 1 并行） |
-| **Phase 3** | 架构选型与 `h3ctl` 集成 | 根据 Phase 1+2 结果拍板：<br>- 若本地 M4 达标：实现 `h3ctl upscale --engine local`（调用本地 MLX + ffmpeg 自动回混音轨 + 批量目录）<br>- 若云端 L4 为主力（或双档并存）：在 `bootstrap_h3.py` / `h3api.py` 增加 `vsr` 档案（机型 gate = `L4/A100`）+ `workflows/vsr_seedvr2.json` + `h3ctl upscale` 子命令 | `h3ctl` 可一键单条/批量超分，端到端自动回混音频，看板/日志可观测 | Phase 1 & 2 |
-| **Phase 4** | Kaggle T4 线评估（可选） | 仅在 Phase 3 后仍有「大量 0 CU 离线超分且不想占本机」诉求时启动；验证 T4 `sm_75` 跑 SeedVR2 GGUF 或 FlashVSR 无稀疏算子回退路径的可行性与耗时 | 决定是否合入 `h3ctl kaggle` | Phase 3 |
+| **Phase 1** | Colab L4 × SeedVR2 3B/7B 标杆评测 | 在 Colab L4 上跑通 `numz/ComfyUI-SeedVR2_VideoUpscaler` 的 `inference_cli.py`，对比 **3B FP8 vs 7B FP8**；同帧拼图对比 | 同批样片的横向对比 + L4 耗时/CU 账单；锁定主力模型与量化档 | Phase 0 |
+| **Phase 2** | 架构选型与 `h3ctl` 集成 | 在 `bootstrap_h3.py` / `h3api.py` 增加 `vsr` 档案（机型 gate = `L4/A100`）+ `h3ctl upscale` 子命令；端到端自动回混音轨 | `h3ctl` 可一键单条/批量超分，看板/日志可观测 | Phase 1 |
+| **Phase 3** | Kaggle T4 线评估（可选） | 仅在仍有「大量 0 CU 离线超分」诉求时启动；验证 T4 `sm_75` 跑 SeedVR2 GGUF Q4 的可行性与耗时。已实测 3B 短样本（实验 E），7B 不测 | 决定是否合入 `h3ctl kaggle`；T4 仅兜底，主力仍 Colab L4 | Phase 2 |
+
+> 原「本机 M4 × FlashVSR MLX 冒烟」阶段已移除——不属于本项目。上述 Phase 1/2 已全部完成并定案（见状态行与 `data/vsr-benchmark.md`），Phase 3 部分完成（3B 短样本通过，全片/单卡基线待做）。
 
 ---
 
-## 六、预期收敛形态（假设待实测验证）
+## 六、已收敛形态（2026-12-03 定案）
 
-最有可能落地的**双档混合形态**：
-- **日常批量档（0 CU）**：本机 Apple M4 32GB 跑 **FlashVSR v1.1 (MLX)**，处理大部分中远景/常规镜头；
-- **精修特写档（极低 CU）**：Colab L4 跑 **SeedVR2 3B/7B (FP8/INT8)**，处理关键人脸特写、海报级镜头与低清重灾区。
+**所有超分推荐使用 Colab L4 × SeedVR2**（单云端超分站，单次开机可连批处理整集镜头，摊薄冷启动成本），模型分双档：
 
-如果实测发现 M4 上 FlashVSR 速度偏慢（比如 5s 视频超过 10 分钟），则直接收敛为 **Colab L4 单一云端超分站**（单次开机可连批处理整集 20–30 条镜头，摊薄冷启动成本）。
+- **吞吐主力档**：Colab L4 跑 **SeedVR2 3B FP8**（124 帧全片 9m53s / CU≈0.52），批量/时效优先；
+- **画质优选档**：Colab L4 跑 **SeedVR2 7B FP8**（同片 11m30s / CU≈0.46，同帧画质更优），人脸特写/毛发织物/成片交付。
+
+T4（Colab / Kaggle）实测效率过慢（124 帧 2h24min，慢约 14.7×），仅作兼容兜底 / 零 CU 备用产能，Kaggle 侧只跑 3B GGUF Q4。本机 M4 / MLX、FlashVSR 均不属于本项目方案。
 
 ---
 
@@ -151,7 +143,6 @@ AI 生成视频超分与传统老片修复的核心区别在于：**不能引入
   - 官方仓库与论文：[OpenImagingLab/FlashVSR](https://github.com/OpenImagingLab/FlashVSR) · [Project Page](https://zhuang2002.github.io/FlashVSR) · [arXiv:2510.12747](https://arxiv.org/html/2510.12747v1)
   - v1.1 官方权重：[HF: JunhaoZhuang/FlashVSR-v1.1](https://huggingface.co/JunhaoZhuang/FlashVSR-v1.1)
   - 生产化封装：[LujiaJin/FlashVSR-Pro](https://github.com/LujiaJin/FlashVSR-Pro) · [1038lab/ComfyUI-FlashVSR](https://github.com/1038lab/ComfyUI-FlashVSR) · [T8mars/Comfyui-Flashvsr-Plus-T8](https://github.com/T8mars/Comfyui-Flashvsr-Plus-T8/blob/main/README_EN.md) · [ComfyUI 16GB Auto-Tiling 节点讨论](https://forum.comfy.org/t/i-built-a-flashvsr-node-for-comfyui-4k-video-upscaling-that-auto-tiles-to-your-vram-16-gb-cards-included/4609)
-  - Apple Silicon MLX 移植：[HF: mlx-community/FlashVSR-v1.1-bf16](https://huggingface.co/mlx-community/FlashVSR-v1.1-bf16) · [xocialize/mlx-flashvsr-swift](https://github.com/xocialize/mlx-flashvsr-swift)
 - **综合对比**
   - ComfyUI 视频超分指南：[docs.comfy.org/tutorials/utility/video-upscale](https://docs.comfy.org/tutorials/utility/video-upscale) · [The Complete AI Upscaling Handbook](https://blog.comfy.org/p/upscaling-in-comfyui)
   - STAR ComfyUI 节点：[STARVSRNode](https://comfy.icu/node/STARVSRNode)

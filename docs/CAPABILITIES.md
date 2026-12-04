@@ -45,7 +45,7 @@
 
 ### Colab · 视频超分（✅ 主力方案已定：L4 × SeedVR2 双档）
 
-- **选定方案（2026-12-03 定案）**：`vsr` × **L4** 为视频超分默认主力平台，模型分双档——**3B FP8 吞吐主力** / **7B FP8 画质优选**；T4 仅兼容兜底（GGUF Q4 + BlockSwap + VAE tiling，慢数十倍）；A100 未实测超分。
+- **选定方案（2026-12-03 定案）**：**所有超分推荐使用 Colab L4**。`vsr` × **L4** 为视频超分默认主力平台，模型分双档——**3B FP8 吞吐主力** / **7B FP8 画质优选**；T4 实测效率过慢（124 帧 2h24min vs L4 同片 9m53s，慢约 14.7×），仅兼容兜底（GGUF Q4 + BlockSwap + VAE tiling）；A100 未实测超分。本机 M4 / MLX、FlashVSR 均不属于本项目方案。
 - 命令（3B 主力，默认）：`h3ctl upscale --input <文件|目录> --session vsr --resolution 896 --batch-size 9 --tiled --tile-size 512 --blocks 16`；档案已加载过可加 `--skip-load`。
 - 命令（7B 优选）：同上改 `--blocks 32 --model seedvr2_ema_7b_fp8_e4m3fn_mixed_block35_fp16.safetensors`（**文件名必须精确**，CLI registry 只认 AInVFX 混合精度版，numz 纯 fp8 名会被 argparse 拒收）。
 - 引擎：`runtime/colab/vsr_engine.py` 调 SeedVR2 单步 DiT CLI，ffmpeg 无损回混原音轨，产物落统一产物目录（默认 `~/.h3ctl/outputs/<name>_<时间戳>/`，支持 `h3ctl config set output_dir` / `--out`）。
