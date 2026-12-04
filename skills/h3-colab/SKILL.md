@@ -116,6 +116,7 @@ compatibility: "Requires h3ctl (Go single binary) and google-colab-cli or kaggle
 - `prompt 不能为空` / `seconds 超出范围`：说明走到了生成分支，检查 mode 是否为 `upscale`、外壳是否最新版。
 - `VAE OOM`：优先 `--tiled --tile-size 512 --tile-overlap 64` 并降 `--batch-size`；仍失败降 `--resolution`。
 - **Kaggle kernel 卡 `QUEUED`**：可能长时间无日志且不消耗 GPU 配额；CLI/REST 没有 stop 接口。对**无日志无产物**的探路 kernel 用 `kaggle kernels delete <owner>/<slug> -y` 删除后重新 `h3ctl kaggle upscale` 推送——本次重推后立即 `RUNNING`；不要复用旧 slug（曾卡 3h）。单卡基线曾连续 3 次卡队列，未取得加速比数据。
+- **Kaggle OAuth token 到期后 CLI 误报"wrong slug/无权访问"**：access token 12h 过期（如 13:00→01:00 UTC+8），过 30min 宽限后 CLI 仍拿旧 token 请求 → 所有 `kernels status/logs`、`datasets files` 全报 403/权限拒绝，**极易误判为 kernel 被删**。`kaggle auth print-access-token` 不会刷新（只回缓存）。正解：用 CLI 自带 python 主动续期（refresh token 有效）：`<uv-kaggle-python> -c "from kagglesdk.kaggle_creds import KaggleCredentials; from kagglesdk.kaggle_client import KaggleClient; c=KaggleClient(); cr=KaggleCredentials.load(client=c); cr.refresh_access_token()"` → 写回 `~/.kaggle/credentials.json`，立即恢复。kernel 在 QUEUED 期不受影响，继续排队。**别为这个错误删 kernel 重推**。
 - 输出无声：确认源片有音轨且未加 `--no-audio`，用 `ffprobe` 核对。全黑帧：换 `--model seedvr2_ema_3b_fp8_e4m3fn.safetensors` 或把 `--color` 改 `lab`。
 
 ## 关键契约速查

@@ -189,7 +189,13 @@ func cmdKaggleAvatar(args []string) error {
 		return err
 	}
 	q3 := strings.Repeat("'", 3)
-	slug := fmt.Sprintf("ita-%s-%s", kaggleSafeSlug(*name), time.Now().Format("0102-1504"))
+	slugBase := kaggleSafeSlug(*name)
+	var slug string
+	if strings.HasPrefix(slugBase, "ita-") { // name 已带 ita 前缀则不重复(避免 ita-ita-xxx)
+		slug = fmt.Sprintf("%s-%s", slugBase, time.Now().Format("0102-1504"))
+	} else {
+		slug = fmt.Sprintf("ita-%s-%s", slugBase, time.Now().Format("0102-1504"))
+	}
 	pushDS := user + "/out-" + slug
 	s2 := preload.String() +
 		"ENGINE_CODE = r" + q3 + string(engine) + q3 + "\n\n" +
