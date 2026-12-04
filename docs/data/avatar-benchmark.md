@@ -6,8 +6,9 @@
 
 ## ⚠️ 实机实测状态（2026-12-04）：因 Colab L4 供给不足未完成
 
-- 尝试 `h3ctl up havatar` 建 L4 站，`colab new -s havatar --gpu L4` **连续 3 次失败**，错误均为 `...&variant=GPU&accelerator=L4: Service Unavailable`（Colab 侧 L4 GPU 供给不足，非代码/配置问题）。
-- **CU 零消耗**：全程 `colab usage` 余额 104.69 未变、`Usage rate 0.00/hr`、无活跃会话；VM 从未分配成功，未产生任何计费。
+- 尝试 `h3ctl up havatar` 建 L4 站，`colab new -s havatar --gpu L4` **两轮共 6 次全部失败**（13:06 一轮 3 次 + 19:34 一轮 3 次），错误均为 `...&variant=GPU&accelerator=L4: Service Unavailable`（Colab 侧 L4 GPU 供给不足，非代码/配置问题）。19:34 那轮每次重试约 3m15s 后超时失败，第 1/3、2/3、3/3 次分别于 19:37、19:41、19:44 失败。
+- 用户决定（19:45）：**晚点 L4 供给恢复后再试，今天不再重试**，保持 L4 主力口径；A100 兜底虽可行（dry-run 放行、~3× CU）但可能触及 3 CU 硬上限，未采用。
+- **CU 零消耗**：两轮全程 `colab usage` 余额 104.69 未变、`Usage rate 0.00/hr`、无活跃会话；VM 从未分配成功，未产生任何计费。
 - 因此本文件的耗时/CU/目检表**未取得实机数据**，所有字段保持 `—`，不编造、不推算填充。待 Colab L4 供给恢复后按下方素材与方法论补测。
 - 已在无 CU 条件下完成的验证：`make vet/test/all` 全绿；离线 mock WanGP `shared.api` 验证三路径（havatar 冷启/longcat Q4_RAM/INT8 复用）的 settings 与 cli_args 契约；两档案 `--dry-run` 通过；看板 `avatar` 能力七格核验通过。详见 CHANGELOG 0.3.5。
 
