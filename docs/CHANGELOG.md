@@ -7,6 +7,16 @@
 
 # Changelog
 
+## [0.3.10] - 2026-12-05
+
+### infinitetalk × Kaggle T4 真机出片（口播线首个可用产物）
+
+- **出片**：闪电猫图 + 10.13s 音频 + 10s + 480p → `samples/avatar/infinitetalk_kaggle_probe.mp4`（249 帧/9.96s/848×464/H.264+AAC），引擎 48.4min、GPU 配额 ≈1.09h、**0 CU**（Colab 余额 96.58 未动）。Colab 三路径全不可生产后，Kaggle infinitetalk 成为唯一跑通的口播路径（但 48min/条仍非分钟级生产）。
+- **逐层修复的坑**（每轮排队 1~30min，实际执行 2~50min）：①`ffmpeg-python`（不是 imageio-ffmpeg）②`gitpython` ③`gradio==5.29.0` 钉版（WanGP frontend_patch 硬读 5.29 asset 名）④首帧三件套 `image_prompt_type="S"`+`image_start`+`image_refs` ⑤`ftfy` 等文本编码器依赖 ⑥`pick_generated` 改按帧数最多挑完整片（原误选首个 81 帧滑窗）。冒烟测试收敛为纯 import 探测，不 `import wgp`（触发 gradio patch 误报）。
+- **目检**：闪电猫形象（眼镜/毛衣/闪电标志/花色/背景）全程稳定无崩坏；口型有细微张合但幅度弱（猫脸非真人分布）。
+- **踩坑补充**：Kaggle OAuth token 12h 到期后 CLI 误报 wrong slug/无权访问，正解 refresh token 续期（勿删 kernel）；avatar slug 双前缀修复。
+- 同步：CAPABILITIES/benchmark/README 双语/SKILL/看板状态；版本 0.3.9→0.3.10。
+
 ## [0.3.9] - 2026-12-05
 
 ### 新增 Kaggle 口播线 infinitetalk（零 CU，WanGP headless I2V + lightx2v 4 步）

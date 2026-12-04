@@ -31,6 +31,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 import traceback
@@ -72,10 +73,12 @@ def build_settings(job, wan_root):
     settings = {
         "model_type": MODEL_TYPE,
         "prompt": job.get("prompt") or DEFAULT_PROMPT,
-        # InfiniteTalk I2V: 图放 image_refs, 但必须显式 image_prompt_type="S" 声明它是首帧。
-        # WanGP handler deepy_tools.gen_video_with_speech 把 image_start 映射到 image_refs;
-        # 只给 image_refs 不声明 S -> "You must provide a Start Image"(2026-12-05 真机)。
+        # InfiniteTalk I2V 首帧三件套(2026-12-05 真机逐步试出, 缺一即 "You must provide a Start Image"):
+        #   image_prompt_type="S" 触发 wgp.py Start Image 校验;
+        #   image_start=[image] 才是校验实际读的键(inputs["image_start"]);
+        #   image_refs=[image] 供 I2V 参考(handler deepy_tools 的 image_start→image_refs 映射只在工具层, headless 不走)。
         "image_prompt_type": "S",
+        "image_start": [image],
         "image_refs": [image],
         "audio_guide": audio,
         "video_length": frames,          # InfiniteTalk 预设用帧数，不是 "Ns"
@@ -103,13 +106,31 @@ def build_settings(job, wan_root):
     return settings
 
 
+def _video_frames(path):
+    """读视频帧数; 失败返回 0。"""
+    try:
+        out = subprocess.check_output(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=nb_frames", "-of", "csv=p=0", path],
+            text=True, timeout=20).strip()
+        return int(out.split("\n")[0]) if out and out[0].isdigit() else 0
+    except Exception:
+        return 0
+
+
 def pick_generated(result, workdir):
+    # InfiniteTalk 滑窗续写会落多段 mp4(81/153/225/249 帧), generated_files[0] 是首个滑窗!
+    # 必须按帧数最多挑完整片(2026-12-05 真机: 交付了 81 帧 3.24s 而非 249 帧 9.96s)。
+    paths = []
     for p in (result.generated_files or []):
         path = p if isinstance(p, str) else (p.get("path") if isinstance(p, dict) else getattr(p, "path", None))
         if path and os.path.isfile(path) and path.lower().endswith((".mp4", ".mov", ".webm")):
-            return path
-    hits = [p for p in glob.glob(os.path.join(workdir, "wan_out", "**", "*.mp4"), recursive=True)]
-    return max(hits, key=os.path.getmtime) if hits else None
+            paths.append(path)
+    if not paths:
+        paths = [p for p in glob.glob(os.path.join(workdir, "**", "*.mp4"), recursive=True)]
+    if not paths:
+        return None
+    return max(paths, key=lambda p: (_video_frames(p), os.path.getsize(p)))
 
 
 def run_one(session, job, wan_root, out_dir, idx):

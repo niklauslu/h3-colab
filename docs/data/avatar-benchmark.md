@@ -1,18 +1,30 @@
 # 口播数字人（Avatar）实测记录
 
-> 状态：2026-12-04 接入。`havatar` × L4 = 主力交付（HunyuanVideo-Avatar，**实测不可用**）；`longcat` × L4 = 探针（LongCat Avatar 1.6，**实测出片但 1 小时/条**）；`longcat` × T4 = 探针（**实测模型加载阶段即失败，不可行**）；`infinitetalk` × Kaggle T4 = **零 CU 新线，离线实现完成、待真机**（WanGP headless I2V + lightx2v 4 步）。Colab 三路径均非生产可用，Kaggle 是当前唯一有希望的口播路径。
+> 状态：2026-12-04 接入。`havatar` × L4 = 主力交付（HunyuanVideo-Avatar，**实测不可用**）；`longcat` × L4 = 探针（LongCat Avatar 1.6，**实测出片但 1 小时/条**）；`longcat` × T4 = 探针（**实测模型加载阶段即失败，不可行**）；`infinitetalk` × Kaggle T4 = **🟢 零 CU 新线，真机出片成功**（WanGP headless I2V + lightx2v 4 步，10s/48min/1.09h GPU 配额，样片 `samples/avatar/infinitetalk_kaggle_probe.mp4`）。Colab 三路径均非生产可用，**Kaggle infinitetalk 是唯一跑通的口播路径**（但 48min/条仍非分钟级生产）。
 > 用户入口：`h3ctl gen --mode avatar`；本文件只记数据与许可结论，不记命令用法（用法见 `h3-colab` skill 的「口播数字人专项」）。
 > 数据纪律：**同输入、同帧、同参数才可比**；跨平台只作量级参考；不同输入的结论不可相除。CU 口径来自 `colab usage` 前后读数（余额差），非时长估算。
 
-## 🟡 Kaggle `infinitetalk` I2V（0 CU）：离线实现完成，真机已推送待队列
+## 🟢 Kaggle `infinitetalk` I2V（0 CU）：真机出片成功（口播线首个可用产物）
 
 **用户任务（2026-12-05）新增的零 CU 口播线**——Colab 三路径均不可生产后，转 Kaggle InfiniteTalk：
 
 - **接入**：WanGP 主线 `shared.api` headless（模型 `infinitetalk`，I2V 单说话人 480p 14B），官方 INT8 预量化权重 + lightx2v 4 步蒸馏 LoRA；媒体键 `image_refs`（首帧）+ `audio_guide`（音频）、`video_prompt_type=KI` / `audio_prompt_type=A`、滑窗 81/overlap 9、4n+1@25fps、上限 ~40s（1000 帧）。源码级事实来自 WanGP `defaults/infinitetalk.json` 与 `shared/deepy/settings/gen_video_with_speech/Infinitalk.json`（2026-12-05 核实，不重新调研）。
 - **实现**：`runtime/kaggle/engine/run_infinitetalk.py`（批处理引擎，复用 `BATCH_RESULT` 逐条外推契约）+ notebook `step1_infinitetalk.py`（装依赖/预取权重）/ `step2_infinitetalk.py`（注入 jobs/refs/audio + 跑批）；入口 `h3ctl kaggle avatar`（`kaggle_avatar.go`），支持单条与 `--jobs` 批量、音频/参考图 base64 内联（notebook 1MB 上限内）。
 - **离线验证全绿**：py_compile、`make vet/test/build`、单条/批量 `--dry-run`（notebook 558KB/604KB，远低于 1MB）、notebook 内容完整性（引擎/JOBS/音频 b64/refs b64/外推 Dataset 均在）、DRY 帧数对齐（4n+1、40s→997 帧封顶）。
-- **真机状态（2026-12-05 03:33）**：闪电猫图 + 同 10.13s 音频 + 10s + 480p 探路，均已进过 RUNNING。排队波动极大（35min~1.5h 或 1min 就 RUNNING），**排队不计费**（GPU 配额全程 8.31h 未动，0 CU 成立；首个 1.5h 排队的 kernel 无产物已删）。实际 kernel 执行仅 2~3min。逐轮修复的坑详见 SKILL「InfiniteTalk Kaggle 依赖三连坑」：①`ffmpeg-python` 缺失 → ②`gitpython` 缺失 → ③`gradio==5.29.0` 未钉版 → ④`image_prompt_type="S"` 未声明导致 "You must provide a Start Image"。probe6 已走到模型加载（WanGP v20.41 / mmgp 4.8.0 正常初始化，BF16 回退 FP16、INT8=Comfy Kitchen、FP8=Triton）；probe7 补上 image_prompt_type=S 后运行中，结果待出。真机数据（冷启动/单条耗时/GPU 配额/目检）待跑通后补。
-- **验证项**：成本 0 CU（45h/周配额），首次下载 INT8 权重 ~14GB；拟人化猫脸（`inputs/lightning_cat.jpg`）口型效果是核心验证项——猫脸非真人训练分布，可能口型弱/崩坏，**不设预期、如实记录**。
+- **🟢 实机实测结论（2026-12-05 04:48，probe9 出片）**：闪电猫图（`inputs/lightning_cat.jpg`）+ 同 10.13s 中文音频 + 10s + 480p，Kaggle T4×2 单卡跑通，**口播线首个可用产物** `samples/avatar/infinitetalk_kaggle_probe.mp4`。
+
+  | 项 | 实测 |
+  |---|---|
+  | 成片规格 | H.264 848×464（WanGP 按 16 对齐，非请求的 832×480）/ 25fps / **249 帧 / 9.96s** / H.264+AAC 16kHz 单声道 / 5.44MB |
+  | 引擎耗时 | **2903.9s ≈ 48.4min**（滑窗 81→153→225→249 四次续写；`elapsed_s` 含全部滑窗） |
+  | peak RAM | 24.7 GB |
+  | Colab CU | **0**（余额 96.58 全程未动） |
+  | Kaggle GPU 配额 | 8.31h → 9.40h（≈**1.09h**/条，45h/周） |
+  | 排队 | 波动极大（1min ~ 1.5h），**排队不计费**；kernel 排队期 GPU 配额不动 |
+  | 冷启动 | 依赖安装 + 14B INT8 权重下载 16s（HF CDN 直连），WanGP v20.41 / mmgp 4.8.0 正常 |
+
+- **目检（拟人化猫，核心验证项）**：眼镜/米色毛衣/肩上闪电标志/花色/背景全程稳定一致，无崩坏无变形；**口型有细微张合但幅度弱**——猫脸非真人训练分布，唇形驱动明显弱于真人（符合探针前"不设预期"的预判）。静态帧间嘴部嘴角有变化、非完全静止。
+- **修过的坑（逐层试错，详见 SKILL「InfiniteTalk Kaggle 依赖三连坑」）**：①`ffmpeg-python` → ②`gitpython` → ③`gradio==5.29.0` 钉版 → ④`image_prompt_type="S"` + `image_start` 首帧三件套 → ⑤`ftfy` 等文本编码器依赖 → ⑥`pick_generated` 误选首个 81 帧滑窗片段（已改为按帧数最多挑完整 249 帧片）。
 - **双卡**：当前按单卡（WanGP 主线单进程单卡）；官方 torchrun+FSDP/Ulysses 双卡合跑一条是可选后续项，sm_75 未验证，失败即记录停。
 
 ## 🔴 实机实测结论（2026-12-05 凌晨）：longcat × T4 模型加载阶段即 AssertionError，不可行

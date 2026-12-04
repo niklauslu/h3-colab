@@ -61,7 +61,12 @@ subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-warn-conflic
                 # gradio 必须钉 5.29: WanGP v20.41 的 gradio_frontend_patch 硬读 5.29 的 asset 名
                 #   (Dropdown-DSZkNuau.js 等), Kaggle 预装版哈希不符 -> Step2 import wgp 时 FileNotFoundError
                 "gitpython", "requests", "orjson", "loguru", "opencv-python",
-                "einshape", "num2words", "gradio==5.29.0"], check=True)
+                "einshape", "num2words", "gradio==5.29.0",
+                # 模型/文本编码器懒加载链(逐层试错代价=每次排队 15-30min, 一次补齐):
+                #   ftfy=transformers CLIP/T5 tokenizer 依赖(probe8 175s 走到模型加载才暴露)
+                "ftfy", "regex", "tiktoken", "piexif", "python-dateutil", "omegaconf",
+                "easydict", "pydantic", "scipy", "timm", "open_clip_torch",
+                "nvidia-ml-py", "xxhash", "stringzilla", "munch"], check=True)
 print(f"✅ Dependencies installed ({time.time() - t0:.0f}s)")
 
 # ---- 2b. 轻量冒烟: 只探纯 import 包(ffmpeg/git/cv2), 不 import wgp ----
