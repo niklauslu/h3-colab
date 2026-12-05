@@ -16,6 +16,7 @@
 - **目检**：闪电猫形象（眼镜/毛衣/闪电标志/花色/背景）全程稳定无崩坏；口型有细微张合但幅度弱（猫脸非真人分布）。
 - **踩坑补充**：Kaggle OAuth token 12h 到期后 CLI 误报 wrong slug/无权访问，正解 refresh token 续期（勿删 kernel）；avatar slug 双前缀修复。
 - 同步：CAPABILITIES/benchmark/README 双语/SKILL/看板状态；版本 0.3.9→0.3.10。
+- 一致性复查：校正 `docs/CAPABILITIES.md` 与 `skills/h3-colab/SKILL.md` 中 `longcat` gate 仍写 ≥24G 的过时值（实为 ≥14G，与 `stations.go`/`bootstrap_h3.py` 对齐），并把 Kaggle infinitetalk「猫脸效果待测/未验证」更新为真机目检结论（形象稳定、口型驱动弱）。
 
 ## [0.3.9] - 2026-12-05
 

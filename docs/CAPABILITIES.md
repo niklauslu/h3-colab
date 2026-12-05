@@ -26,7 +26,7 @@
 | `zimage` | T4 | ≥14G | image | 生图最便宜档·Z-Image-Turbo 6B（8 步热跑 53s） | ~21GB | ~0.02 CU/张 |
 | `vsr` | L4 | ≥14G | vsr | 视频超分·SeedVR2 双档（3B FP8 9m53s/CU≈0.52 主力 · 7B FP8 11m30s/CU≈0.46 画质优选；124 帧 / 音轨回混）；T4 兜底 | DiT+VAE：3B ~4.5GB / 7B ~9GB | L4 0.46–0.52 CU |
 | `havatar` | L4 | ≥24G | avatar | 口播·HunyuanVideo-Avatar（WanGP 官方 INT8 预量化 + sdpa；单条 13s/12.25s 格点） | INT8 权重 ~14GB + TE/VAE | 实测 4h/条无产物·L4 不可用（CU≈3.1） |
-| `longcat` | L4 | ≥24G | avatar | 口播探针·LongCat Avatar 1.6（8 步蒸馏 + KV Q4_RAM；93 帧滑窗） | INT8 ~14GB + 双 LoRA | 实测出片 1h/条·不可生产（CU≈4.31） |
+| `longcat` | L4 | ≥14G | avatar | 口播探针·LongCat Avatar 1.6（8 步蒸馏 + KV Q4_RAM；93 帧滑窗） | INT8 ~14GB + 双 LoRA | 实测出片 1h/条·不可生产（CU≈4.31；T4 加载失败） |
 | `h3core` | A100 | ≥34G | video | 共享底座预载（TE + 双 VAE） | ~30.5GB | — |
 | `h3tao` | A100 | ≥34G | video | fl2v 实验·TaoMate 3 步（已挂起） | DiT+LoRA ~24GB | — |
 
@@ -61,7 +61,7 @@
 ### Colab · 口播数字人（`h3ctl gen --mode avatar`）
 
 - **主力 `havatar` × L4**：HunyuanVideo-Avatar（`hunyuan_avatar` 架构），经 WanGP headless API 加载官方 `hunyuan_video_avatar_720_quanto_bf16_int8`（~14GB，WanGP 默认 `transformer_quantization=int8` 自动选中）+ `sage-attention`（L4 sm_89 内核）+ `--profile 4` 分块装载；gate ≥24G（**不复用 vsr 的 14G**）。L4 24G 是社区实测最低门槛，INT8 后宽松。
-- **探针 `longcat` × L4**：LongCat Avatar 1.6（`longcat_avatar_v1_6`），官方 8 步蒸馏配方（DMD+OPSD 双 LoRA，`guidance=1`、`sample_solver=distill`） + KV Cache `Q4_RAM` 流式（`--kv-cache Q4_RAM`，五档 Disabled/INT8/Q4/INT8_RAM/Q4_RAM）；全精度需 32G VRAM+60G RAM，量化后能否进 24G 为探针项，**OOM 即结题记「需 A100」，不硬调**。滑动窗分钟级，40~80s 窗后面部漂移为已知限制。
+- **探针 `longcat` × L4**：LongCat Avatar 1.6（`longcat_avatar_v1_6`），官方 8 步蒸馏配方（DMD+OPSD 双 LoRA，`guidance=1`、`sample_solver=distill`） + KV Cache `Q4_RAM` 流式（`--kv-cache Q4_RAM`，五档 Disabled/INT8/Q4/INT8_RAM/Q4_RAM）；全精度需 32G VRAM+60G RAM；**实测已结题**：L4 峰值仅 9.8GB、gate 降至 ≥14G，但 T4 因 `sm_75` 无 BF16 在加载阶段断言失败（非显存门槛），L4 出片 1h/条仅首滑窗、均不可生产。滑动窗分钟级，40~80s 窗后面部漂移为已知限制。
 - 命令：`h3ctl up havatar havatar`（或 `longcat`）→ `h3ctl gen --mode avatar --ref 人像.jpg --audio 旁白.wav --seconds 12 --name demo [--profile havatar|longcat] [--kv-cache Q4_RAM] [--resolution 720p]`。产物落统一目录（默认 `~/.h3ctl/outputs/<name>_<时间戳>/`），看板可观测、CU 记账。
 - 引擎：`runtime/colab/avatar_engine.py`（WanGP `shared.api` 作为库调用，非用户脚本）；契约 `mode=avatar` 不经 ComfyUI `/prompt`，复用 `/result`+`/files`。**WanGP 单进程单卡，不做双卡合跑**。
 - 冷启动：HF CDN 直连预取 INT8 权重；官方预量化文件即天然落盘缓存，会话内二次起直接命中（无需 `--save-quantized`，该 flag 对 avatar 反而关量化）。
