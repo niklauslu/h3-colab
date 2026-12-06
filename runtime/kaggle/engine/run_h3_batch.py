@@ -1703,6 +1703,7 @@ def generate_video(prompt, dialogue, language, sound, music, start_img, end_img,
 #    "resolution": "480p (recommended)", "aspect": "9:16 Portrait", "duration": "5 s",
 #    "steps": 4, "sampler": "res_multistep", "shift": 3.0,
 #    "refs": ["/kaggle/input/x/a.png", ...], "out_dir": "/kaggle/working/outputs"}
+#    首尾帧（fl2v）: "start_img": "<path>", "end_img": "<path>"  # 分辨率/画幅跟随首帧
 # prompt must be a complete H3 prompt (subject_definitions/...); build_prompt passes it through untouched.
 # size_for() keeps the resolution's pixel area and fits the aspect ratio (32px aligned):
 #   480p 9:16 -> 480x864 ; 720p 9:16 -> 704x1280 (approx). Check w/h in each BATCH_RESULT record.
@@ -1741,7 +1742,7 @@ def run_batch(job_file):
             # keyword args only: generate_video has 29 positional params, order is easy to break
             path, status = generate_video(
                 prompt=job.get("prompt") or "", dialogue=None, language="Chinese", sound=None, music=None,
-                start_img=None, end_img=None,
+                start_img=job.get("start_img"), end_img=job.get("end_img"),
                 **{f"ref{i + 1}": (refs[i] if i < len(refs) else None) for i in range(3)},
                 ref_names=", ".join(job.get("ref_names") or ["subject"] * len(refs)),
                 voice=None, resolution=res_key, aspect=asp_key, duration=dur_key,
