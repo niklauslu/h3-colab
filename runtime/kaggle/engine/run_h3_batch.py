@@ -1730,6 +1730,8 @@ def run_batch(job_file):
         seed = int(job.get("seed") or 0)
         res_key = RES_KEYS[str(job.get("resolution") or "480p")]
         asp_key = ASPECT_KEYS[job.get("aspect") or "9:16"]
+        if job.get("start_img"):  # 首尾帧：分辨率跟随首帧（size_for 在给定 image 时用其真实宽高比）
+            asp_key = "follow-first-frame"
         _d = str(job.get("duration") or "5") if "duration" in job else "5"
         if "." in _d:  # 剥小数尾零("5.0"->"5"); 整十数"10"不许剥(rstrip误伤=KeyError, 11/24实测)
             _d = _d.rstrip("0").rstrip(".")
