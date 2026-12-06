@@ -317,6 +317,7 @@ h3_main._load_text_encoder = lambda filename, dtype: _orig_load_text_encoder(fil
 # ==== Load the model ====
 VARIANTS = {  # label, Wan2GP model type, Reference → Video support, default sampler, default steps
     "pdmd": ("PDMD 4-step (base H3 + PDMD LoRA)", "minimax_h3_fl2va_pruned", False, "euler", 4),
+    "pika": ("Pika H3 Flex 6-step (base H3 + Pika LoRA)", "minimax_h3_fl2va_pruned", False, "pika_renoise", 6),
     "dmad": ("DMAD 4-step (base H3 + DMAD LoRA)", "minimax_h3_fl2va_pruned", False, "euler", 4),
     "fused": ("MATLOWAI fused turbo (Ref2VA)", "minimax_h3_ref2va_pruned", True, "res_multistep", 4),  # Ref2VA AdaLN table (verified)
     "official": ("Ref2VA + lightx2v 8-step LoRA", "minimax_h3_ref2va_pruned", True, "res_multistep", 8),
@@ -1309,7 +1310,7 @@ pipeline.audio_vae.decode = _audio_decode
 # and a few % of each step (FP16 tensor cores; it was ~30% in FP32).
 PERMANENT_LORAS = {}
 if TURBO_LORA_FILE:
-    _distill_label = {"pdmd": "⚡ PDMD 4-step", "dmad": "⚡ DMAD 4-step"}.get(VARIANT, "⚡ Turbo (lightx2v)")
+    _distill_label = {"pdmd": "⚡ PDMD 4-step", "pika": "⚡ Pika 6-step", "dmad": "⚡ DMAD 4-step"}.get(VARIANT, "⚡ Turbo (lightx2v)")
     PERMANENT_LORAS[_distill_label] = (os.path.join(LORA_DIR, TURBO_LORA_FILE), 1.0)
     lora_runtime.apply(PERMANENT_LORAS)
     drop_file_cache(LORA_DIR)
